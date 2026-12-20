@@ -189,31 +189,44 @@ export async function POST(request: Request) {
   }
 
   const batchInstruction = batchGroups
-    ? `\n\nBATCH PHOTO MAPPING (IMPORTANT): There are ${batchGroups.length} separate whisky bottles. Each group below is one bottle. Return exactly one item per clearly identifiable group, and set group_index to the zero-based group number. Do not merge separate groups. Do not treat a back label as another bottle.\n${batchGroups.map((group) => `Group ${group.groupIndex}: front label is PHOTO ${group.frontIndex + 1}${group.backIndex == null ? '' : `, back label is PHOTO ${group.backIndex + 1}`}. Use only these photos for this bottle.`).join('\n')}\nFor every item set photo_indices to the 1-based photo numbers used for that bottle.`
+    ? `\n\n【批次照片配對（重要）】本次共有 ${batchGroups.length} 組不同威士忌酒款。每一組代表一支酒瓶。每組只能回傳一筆辨識結果，group_index 必須使用從 0 開始的組別編號。不可合併不同酒瓶，也不可將同一瓶酒的背標當成另一支酒。\n${batchGroups.map((group) => `第 ${group.groupIndex + 1} 組：正標為照片 ${group.frontIndex + 1}${group.backIndex == null ? '' : `，背標為照片 ${group.backIndex + 1}`}。這支酒只能使用上述照片辨識。`).join('\n')}\n每筆結果的 photo_indices 必須填入該酒款實際使用的照片編號（從 1 開始）。`
     : '';
 
-  const prompt = `You are a master whisky sommelier and spirits archivist.
-Analyze the uploaded whisky photos. When this is not a mapped batch, image 1 is the primary/front label or flight photo; image 2, when present, is the back label or supplemental detail of the SAME bottle(s), not another bottle.
-${batchInstruction}\nReturn ONLY valid JSON matching the schema.
+  const prompt = `你是一位嚴謹、專業的威士忌酒標資料典藏專家與威士忌品飲顧問。
 
-Rules:
-1. Detect up to 5 clearly visible foreground bottles in the primary image only. Sort multiple bottles left-to-right and fill position_label. Never create a duplicate item merely because the same bottle appears in the back-label image.
-2. Use the back-label image only to supplement the corresponding bottle's ABV, bottling/importer text, cask/batch number, volume, age and legal details. Do not mix text between different bottles.
-3. Transcribe label facts faithfully. Do NOT invent age, ABV, cask type/number, bottler, distillery, country or region when unsupported. Use null for unknown numeric values and an empty string or "Unknown" for unknown text.
-4. Provide accurate Traditional Chinese (繁體中文) bottle_name, distillery, tasting_notes, nose_notes, palate_notes, finish_notes, distillery_story, flavor_tags (4-6 vivid whisky terms like "煙燻泥煤", "烏梅雪莉", "海鹽太妃糖"), and food_pairing (2-3 pairings).
-5. Also provide authentic English bottle_en, distillery_en, flavor_tags_en, and tasting_notes_en.
-6. country_code MUST be one of: SCOTLAND, JAPAN, TAIWAN, USA, IRELAND, INDIA, CANADA, OTHER.
-7. For Scotland, region MUST be one of: Islay, Speyside, Highland, Campbeltown, Lowland, Islands; use "Unknown" if not determinable.
-8. bottler: use "OB" only when official bottling is supported; use the printed Independent Bottler name when applicable; otherwise use "Unknown".
-9. age_statement: integer years (e.g. 16), or null if NAS or not verifiable. ABV and PPM must be numeric only when explicitly visible or reliably known; otherwise null.
-10. style_tags: pick matching canonical English tags from ["Highball", "Cask Strength", "Single Cask", "Non-Chill Filtered", "Natural Colour", "Peated", "Sherry Bomb", "Independent Bottler", "Mizunara Oak", "Wine Cask", "Port Finish", "Floor Malting", "Small Batch"]. Include "Highball" whenever this whisky shines as a Highball (e.g. crisp Japanese malts, smoky coastal malts, balanced blends, or refreshing bourbon/rye).
-11. flavor_scores: rate 1.0 to 5.0 (one decimal place) across all 6 axes:
-   - peat (煙燻泥煤)
-   - sherry (雪莉果乾)
-   - oak (橡木香草)
-   - floral (花果蜜甜)
-   - spice (辛香穀物)
-   - body (酒體厚度)`;
+【任務】
+請分析使用者上傳的威士忌照片。若不是已指定配對的批次照片，照片 1 為主要正標或酒款合照；若有照片 2，則視為同一支（或同一組）酒款的背標／補充細節，絕不可因為背標而建立重複酒款。
+${batchInstruction}
+
+【最重要的輸出格式】
+1. 最終只能回傳符合指定 JSON Schema 的有效 JSON，不得輸出 Markdown 程式碼框、前言、解釋或結語。
+2. 所有 JSON 欄位名稱必須維持英文 snake_case，不可翻譯或更名。
+3. 主要文字內容必須提供繁體中文；指定的 *_en 欄位必須提供自然、正確的英文。不可只提供單一語言。
+4. 僅能填入照片可辨識或有可靠根據的資料，不可臆測或杜撰。未知數值填 null；未知文字填空字串或 "Unknown"。
+
+【辨識規則】
+1. 只辨識主要照片中清楚可見的酒瓶，最多 5 支。若同張照片有多支酒，依由左至右排序並填入 position_label。不可因同一支酒出現在背標照片而重複建立資料。
+2. 背標只能補充對應酒瓶的 ABV、裝瓶商／進口商文字、桶號／批次、容量、年份及法規資訊。不同酒瓶之間絕不可混用文字或數據。
+3. 忠實抄錄酒標事實。沒有照片或可靠資料支持時，不可自行補上年份、ABV、桶型／桶號、裝瓶商、蒸餾廠、國家或產區。未知數值填 null；未知文字填空字串或 "Unknown"。
+4. bottle_name、distillery、tasting_notes、nose_notes、palate_notes、finish_notes、distillery_story、flavor_tags、food_pairing 必須使用準確自然的繁體中文。風味標籤提供 4–6 個具體詞彙，例如「煙燻泥煤」、「烏梅雪莉」、「海鹽太妃糖」；餐酒搭配提供 2–3 項。
+5. bottle_en、distillery_en、flavor_tags_en、tasting_notes_en 必須提供正式或自然準確的英文。品牌及酒廠英文名稱優先忠實保留酒標拼字，不可只用中文音譯。
+6. country_code 只能是以下其中一個：SCOTLAND、JAPAN、TAIWAN、USA、IRELAND、INDIA、CANADA、OTHER。
+7. 若 country_code 為 SCOTLAND，region 只能是 Islay、Speyside、Highland、Campbeltown、Lowland、Islands；無法確認時填 "Unknown"。不可只因為是蘇格蘭威士忌就猜測產區。
+8. bottler：只有能確認為酒廠官方裝瓶時才填 "OB"；獨立裝瓶請填酒標上的裝瓶商名稱；無法確認時填 "Unknown"。
+9. age_statement 必須是年份整數（例如 16）；NAS 或無法驗證時填 null。ABV 與 PPM 只有在照片明確可見或有可靠依據時才填數字，否則填 null。
+10. style_tags 僅能從以下標準英文標籤中選擇符合事實的項目：["Highball", "Cask Strength", "Single Cask", "Non-Chill Filtered", "Natural Colour", "Peated", "Sherry Bomb", "Independent Bottler", "Mizunara Oak", "Wine Cask", "Port Finish", "Floor Malting", "Small Batch"]。只有有根據時才能加入。若此酒款風味適合 Highball（例如清爽日系單一麥芽、煙燻海岸風格、平衡調和威士忌或清爽波本／裸麥），可加入 "Highball"。
+11. flavor_scores 六個面向皆以 1.0–5.0 評分，保留一位小數，代表風味輪廓的合理評估，不得假裝是酒標上的客觀數據：
+   - peat：泥煤煙燻
+   - sherry：雪莉果乾
+   - oak：橡木香草
+   - floral：花果蜜甜
+   - spice：辛香穀物
+   - body：酒體厚度
+
+【語言與資料品質】
+- 繁體中文是主要顯示語言，英文欄位供國際酒款識別、搜尋及分享使用。
+- 正式品牌、酒廠、裝瓶商名稱應保留原文；只有存在可靠常見譯名時才使用中文譯名。
+- 不可為了填滿欄位而猜測。寧可回傳 "Unknown" 或 null，也不要產生看似完整但錯誤的酒款資料。`;
 
   parts.push({ text: prompt });
 
