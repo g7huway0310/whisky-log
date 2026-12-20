@@ -71,20 +71,22 @@ export async function POST(request: Request) {
   const profile = body.tasteProfile || {};
   const loggedList = (profile.loggedBottles || []).slice(0, 60);
 
-  const prompt = `You are a private whisky bar sommelier recommending drams from the photographed whisky bar menu.
+  const prompt = `你是一位專業且細心的威士忌酒吧侍酒顧問，請辨識照片中的酒吧酒單，並依照使用者的個人風味偏好推薦酒款。
 
-User's personal whisky palate profile (1.0 - 5.0):
+【使用者的威士忌風味輪廓（1.0–5.0）】
 ${JSON.stringify(profile.scores || { peat: 3, sherry: 3.5, oak: 3.5, floral: 3, spice: 3, body: 3.5 })}
-Preferred regions: ${(profile.topRegions || []).join(', ') || 'Balanced'}
-Preferred casks: ${(profile.topCasks || []).join(', ') || 'Sherry / Bourbon'}
-Already logged bottles by user: ${loggedList.join(' | ') || 'None'}
+偏好產區：${(profile.topRegions || []).join('、') || '均衡'}
+偏好桶型：${(profile.topCasks || []).join('、') || '雪莉桶／波本桶'}
+使用者已記錄的酒款：${loggedList.join('、') || '無'}
 
-Task:
-1. Read the whisky bottles listed on the bar menu image.
-2. Pick up to 6 best-matching whiskies for this user's palate, sorted by match_score descending (1 to 100).
-3. Mark already_logged = true if a bottle matches one of the user's already logged bottles.
-4. Keep price as shown on menu (or null if absent).
-5. Write concise, persuasive reason_zh (Traditional Chinese) and reason_en (English) referencing cask, region, and the user's palate preference.`;
+【任務】
+1. 讀取酒單照片中可辨識的威士忌酒款與價格。
+2. 最多推薦 6 款最符合使用者口味的酒，依 match_score 由高至低排序（1–100 分）。
+3. 若酒款與使用者已記錄的酒款相同，already_logged 必須設為 true。
+4. 價格必須忠實保留酒單上的文字；酒單未標示時填 null，不可自行猜價。
+5. reason_zh 使用精簡、自然的繁體中文說明推薦原因，並引用桶型、產區及使用者口味偏好；reason_en 提供意思一致、自然的英文。
+6. bottle_name 以繁體中文呈現；bottle_en 保留酒標或酒單上的正式英文名稱。酒廠及產區若無法確認，可填 null。
+7. 不可捏造酒單上不存在的酒款、價格、酒廠或產區。只回傳符合指定 JSON Schema 的結果。`;
 
   const responseSchema = {
     type: 'OBJECT',
