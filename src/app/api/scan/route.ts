@@ -1,4 +1,4 @@
-import { after, NextResponse } from 'next/server';
+import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { getAuthClaimsUser } from '@/lib/supabase/authClaims';
 import { assertSameOrigin } from '@/lib/security';
@@ -10,11 +10,12 @@ import {
 import { normalizeCountryCode } from '@/lib/whiskyRegions';
 import { normalizeStyleTags } from '@/lib/whiskyTags';
 import type { WhiskyFlavorScores, WhiskyScanItem } from '@/types/whisky';
+import { logWhiskyGeminiUsage, reserveWhiskyAiAttempt } from '@/lib/whiskyAiUsage';
 
 export const maxDuration = 60;
 
 const ALLOWED_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif']);
-const MAX_BASE64_LENGTH = 8 * 1024 * 1024; // ~6MB binary
+const MAX_BASE64_LENGTH = 2 * 1024 * 1024; // Per-photo cap; total remains below Vercel's default 4.5MB body limit
 
 function clampScore(v: unknown, fallback = 3.0): number {
   const n = Number(v);
@@ -90,6 +91,8 @@ function normalizeScanItem(raw: Record<string, unknown>): WhiskyScanItem {
     tasting_notes: raw.tasting_notes ? String(raw.tasting_notes).trim() : undefined,
     tasting_notes_en: raw.tasting_notes_en ? String(raw.tasting_notes_en).trim() : undefined,
     needs_web_enrich: !caskType || abvRaw === null || !distilleryStory,
+    group_index: Number.isInteger(raw.group_index) ? Number(raw.group_index) : undefined,
+    photo_indices: Array.isArray(raw.photo_indices) ? raw.photo_indices.map(Number).filter(Number.isInteger) : undefined,
   };
 }
 
@@ -120,34 +123,78 @@ export async function POST(request: Request) {
     );
   }
 
-  let body: { images?: Array<{ mimeType?: string; data?: string }> };
+  let body: { images?: Array<{ mimeType?: string; data?: string }>; batchGroups?: Array<{ groupIndex: number; frontIndex: number; backIndex?: number | null }> };
   try {
     body = await request.json();
   } catch {
     return NextResponse.json({ error: 'INVALID_JSON' }, { status: 400 });
   }
 
-  const rawImages = Array.isArray(body.images) ? body.images.slice(0, 2) : [];
+  const rawImages = Array.isArray(body.images) ? body.images : [];
+  if (rawImages.length > 10) return NextResponse.json({ error: 'BATCH_IMAGE_LIMIT', message: '每批最多 10 張照片（最多 5 支酒，每支正標＋背標）。' }, { status: 413 });
+  if (Array.isArray(body.batchGroups) && body.batchGroups.length > 5) return NextResponse.json({ error: 'BATCH_GROUP_LIMIT' }, { status: 400 });
+  const batchGroups = Array.isArray(body.batchGroups) ? body.batchGroups : null;
   if (!rawImages.length) {
     return NextResponse.json({ error: 'NO_IMAGES' }, { status: 400 });
   }
 
   const parts: Array<Record<string, unknown>> = [];
+  let totalBase64Length = 0;
   for (const img of rawImages) {
     const mimeType = String(img?.mimeType || 'image/jpeg').toLowerCase();
     const data = String(img?.data || '');
     if (!ALLOWED_MIME_TYPES.has(mimeType)) {
       return NextResponse.json({ error: 'UNSUPPORTED_MIME_TYPE' }, { status: 400 });
     }
-    if (!data || data.length > MAX_BASE64_LENGTH) {
+    totalBase64Length += data.length;
+    if (!data || data.length > MAX_BASE64_LENGTH || totalBase64Length > 3_800_000) {
       return NextResponse.json({ error: 'IMAGE_TOO_LARGE' }, { status: 413 });
     }
+    parts.push({ text: `PHOTO ${parts.filter((part) => 'inlineData' in part).length + 1}` });
     parts.push({ inlineData: { mimeType, data } });
   }
 
+  if (batchGroups) {
+    const usedPhotoIndexes = new Set<number>();
+    let valid = batchGroups.length > 0;
+    batchGroups.forEach((group, index) => {
+      const frontValid = Number.isInteger(group.frontIndex) && group.frontIndex >= 0 && group.frontIndex < rawImages.length;
+      const backValid = group.backIndex == null || (Number.isInteger(group.backIndex) && group.backIndex >= 0 && group.backIndex < rawImages.length && group.backIndex !== group.frontIndex);
+      if (group.groupIndex !== index || !frontValid || !backValid) valid = false;
+      if (frontValid) usedPhotoIndexes.add(group.frontIndex);
+      if (group.backIndex != null && backValid) usedPhotoIndexes.add(group.backIndex);
+    });
+    // Every uploaded photo must belong to exactly one declared bottle group.
+    if (!valid || usedPhotoIndexes.size !== rawImages.length) {
+      return NextResponse.json({ error: 'INVALID_BATCH_GROUPS' }, { status: 400 });
+    }
+  }
+
+  if (supabase && userId) {
+    const reservation = await reserveWhiskyAiAttempt(supabase);
+    if (reservation.error) {
+      return NextResponse.json({ error: 'DAILY_QUOTA_UNAVAILABLE', message: '目前無法確認每日 AI 額度，為避免超額使用，請稍後再試。' }, { status: 503 });
+    }
+    if (!reservation.allowed) {
+      return NextResponse.json({
+        error: 'DAILY_AI_LIMIT_REACHED',
+        message: `已達今日內建 AI 辨識上限（${reservation.limit} 次）。可改用「Gemini 外部救援（0 WhiskyLog API 額度）」繼續辨識，或於明日 UTC 00:00 後再試。`,
+        code: 'DAILY_AI_LIMIT_REACHED',
+        limit: reservation.limit,
+        used: reservation.used,
+        remaining: 0,
+        fallback: 'gemini-rescue',
+      }, { status: 429 });
+    }
+  }
+
+  const batchInstruction = batchGroups
+    ? `\n\nBATCH PHOTO MAPPING (IMPORTANT): There are ${batchGroups.length} separate whisky bottles. Each group below is one bottle. Return exactly one item per clearly identifiable group, and set group_index to the zero-based group number. Do not merge separate groups. Do not treat a back label as another bottle.\n${batchGroups.map((group) => `Group ${group.groupIndex}: front label is PHOTO ${group.frontIndex + 1}${group.backIndex == null ? '' : `, back label is PHOTO ${group.backIndex + 1}`}. Use only these photos for this bottle.`).join('\n')}\nFor every item set photo_indices to the 1-based photo numbers used for that bottle.`
+    : '';
+
   const prompt = `You are a master whisky sommelier and spirits archivist.
-Analyze the uploaded whisky photos: image 1 is the primary/front label or flight photo; image 2, when present, is the back label or supplemental detail of the SAME bottle(s), not another bottle.
-Return ONLY valid JSON matching the schema.
+Analyze the uploaded whisky photos. When this is not a mapped batch, image 1 is the primary/front label or flight photo; image 2, when present, is the back label or supplemental detail of the SAME bottle(s), not another bottle.
+${batchInstruction}\nReturn ONLY valid JSON matching the schema.
 
 Rules:
 1. Detect up to 5 clearly visible foreground bottles in the primary image only. Sort multiple bottles left-to-right and fill position_label. Never create a duplicate item merely because the same bottle appears in the back-label image.
@@ -181,6 +228,8 @@ Rules:
             bottle_name: { type: 'STRING' },
             bottle_en: { type: 'STRING' },
             position_label: { type: 'STRING', nullable: true },
+            group_index: { type: 'INTEGER', nullable: true },
+            photo_indices: { type: 'ARRAY', items: { type: 'INTEGER' } },
             distillery: { type: 'STRING' },
             distillery_en: { type: 'STRING', nullable: true },
             bottler: { type: 'STRING' },
@@ -219,7 +268,9 @@ Rules:
             tasting_notes: { type: 'STRING', nullable: true },
             tasting_notes_en: { type: 'STRING', nullable: true },
           },
-          required: ['bottle_name', 'bottle_en', 'distillery', 'country_code', 'region', 'flavor_scores'],
+          required: batchGroups
+              ? ['bottle_name', 'bottle_en', 'distillery', 'country_code', 'region', 'flavor_scores', 'group_index', 'photo_indices']
+              : ['bottle_name', 'bottle_en', 'distillery', 'country_code', 'region', 'flavor_scores'],
         },
       },
     },
@@ -239,6 +290,17 @@ Rules:
   const res = await callGeminiWithFallback(FAST_MODEL_POOL, apiKey, payload, {
     perAttemptTimeoutMs: 8500,
   });
+
+  if (supabase && userId) {
+    const usage = res.json.usageMetadata;
+    const { error: usageError } = await supabase.from('whisky_ai_usage_logs').insert({
+      user_id: userId, route: '/api/scan', model: res.usedModel,
+      prompt_tokens: usage?.promptTokenCount ?? 0,
+      candidates_tokens: usage?.candidatesTokenCount ?? 0,
+      total_tokens: usage?.totalTokenCount ?? 0,
+    });
+    if (usageError) console.error('[api/scan] Failed to persist AI usage:', usageError.message);
+  }
 
   if (!res.ok) {
     return NextResponse.json(
@@ -260,22 +322,7 @@ Rules:
 
   const items = rawItems.slice(0, 5).map(normalizeScanItem);
 
-  if (supabase && userId) {
-    const db = supabase;
-    const uid = userId;
-    const usage = res.json.usageMetadata;
-    const usedModel = res.usedModel;
-    after(async () => {
-      await db.from('whisky_ai_usage_logs').insert({
-        user_id: uid,
-        route: '/api/scan',
-        model: usedModel,
-        prompt_tokens: usage?.promptTokenCount ?? 0,
-        candidates_tokens: usage?.candidatesTokenCount ?? 0,
-        total_tokens: usage?.totalTokenCount ?? 0,
-      });
-    });
-  }
+  if (supabase && userId) await logWhiskyGeminiUsage(supabase, { userId, route: '/api/scan', model: res.usedModel, response: res.json });
 
   return NextResponse.json({
     items,

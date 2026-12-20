@@ -1,4 +1,4 @@
-import { after, NextResponse } from 'next/server';
+import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { getAuthClaimsUser } from '@/lib/supabase/authClaims';
 import { assertSameOrigin } from '@/lib/security';
@@ -8,6 +8,7 @@ import {
   SMART_MODEL_POOL,
 } from '@/lib/geminiClient';
 import type { BarMenuRecommendation, WhiskyFlavorScores } from '@/types/whisky';
+import { logWhiskyGeminiUsage, reserveWhiskyAiAttempt } from '@/lib/whiskyAiUsage';
 
 export const maxDuration = 60;
 
@@ -125,9 +126,26 @@ Task:
     },
   };
 
+  if (supabase && userId) {
+    const reservation = await reserveWhiskyAiAttempt(supabase);
+    if (reservation.error) {
+      return NextResponse.json({ error: 'DAILY_QUOTA_UNAVAILABLE', message: '目前無法確認每日 AI 額度，為避免超額使用，請稍後再試。' }, { status: 503 });
+    }
+    if (!reservation.allowed) {
+      return NextResponse.json({
+        error: 'DAILY_AI_LIMIT_REACHED',
+        message: `已達今日內建 AI 使用上限（${reservation.limit} 次）。可改用外部 Gemini 救援，或於明日 UTC 00:00 後再試。`,
+        code: 'DAILY_AI_LIMIT_REACHED',
+        fallback: 'gemini-rescue',
+      }, { status: 429 });
+    }
+  }
+
   const res = await callGeminiWithFallback(SMART_MODEL_POOL, apiKey, payload, {
     perAttemptTimeoutMs: 8500,
   });
+
+  if (supabase && userId) await logWhiskyGeminiUsage(supabase, { userId, route: '/api/scan-menu', model: res.usedModel, response: res.json });
 
   if (!res.ok) {
     return NextResponse.json(
@@ -156,23 +174,6 @@ Task:
       reason_en: String(r.reason_en || '').trim(),
     }))
     .sort((a, b) => b.match_score - a.match_score);
-
-  if (supabase && userId) {
-    const db = supabase;
-    const uid = userId;
-    const usage = res.json.usageMetadata;
-    const usedModel = res.usedModel;
-    after(async () => {
-      await db.from('whisky_ai_usage_logs').insert({
-        user_id: uid,
-        route: '/api/scan-menu',
-        model: usedModel,
-        prompt_tokens: usage?.promptTokenCount ?? 0,
-        candidates_tokens: usage?.candidatesTokenCount ?? 0,
-        total_tokens: usage?.totalTokenCount ?? 0,
-      });
-    });
-  }
 
   return NextResponse.json({
     recommendations,

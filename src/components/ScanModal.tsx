@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   X,
   Camera,
@@ -24,6 +24,8 @@ import { blurCoord, loadCheersProfile, saveCheersProfile } from '@/lib/cheersUti
 import { useLang } from '@/components/LangProvider';
 import { HexRadar } from '@/components/HexRadar';
 import { FlavorEditor } from '@/components/FlavorEditor';
+import GeminiRescuePanel, { parseGeminiJson } from '@/components/GeminiRescuePanel';
+import WhiskyBatchScanWorkspace from '@/components/WhiskyBatchScanWorkspace';
 import type {
   BarMenuRecommendation,
   CountryCode,
@@ -41,7 +43,7 @@ interface ScanModalProps {
   onSaveWhisky: (record: Omit<WhiskyRecord, 'id' | 'created_at'>) => Promise<void>;
 }
 
-type ModalMode = 'bottle' | 'menu' | 'manual';
+type ModalMode = 'bottle' | 'batch' | 'menu' | 'manual';
 
 const DEFAULT_SCORES: WhiskyFlavorScores = {
   peat: 2.5,
@@ -81,6 +83,7 @@ export function ScanModal({
   const [scanItems, setScanItems] = useState<WhiskyScanItem[]>([]);
   const [activeIdx, setActiveIdx] = useState(0);
   const [saving, setSaving] = useState(false);
+  const [dailyQuota, setDailyQuota] = useState<{ limit: number; used: number; remaining: number } | null>(null);
 
   // Editable personal note + Dram Moment for scanned item
   const [scanNote, setScanNote] = useState('');
@@ -126,6 +129,30 @@ export function ScanModal({
   const frontInputRef = useRef<HTMLInputElement>(null);
   const backInputRef = useRef<HTMLInputElement>(null);
   const menuInputRef = useRef<HTMLInputElement>(null);
+  const refreshDailyQuota = async () => {
+    try {
+      const response = await fetch('/api/scan/quota', { cache: 'no-store', credentials: 'include' });
+      if (!response.ok) return;
+      const payload = await response.json();
+      setDailyQuota(payload.daily || payload);
+    } catch {
+      // The server-side atomic quota reservation remains authoritative.
+    }
+  };
+
+  useEffect(() => { void refreshDailyQuota(); }, []);
+
+  const [rescueFiles, setRescueFiles] = useState<File[]>([]);
+  useEffect(() => {
+    setRescueFiles([
+      ...(frontImg ? [new File([frontImg.blob], 'whiskylog-front.jpg', { type: frontImg.mimeType })] : []),
+      ...(backImg ? [new File([backImg.blob], 'whiskylog-back.jpg', { type: backImg.mimeType })] : []),
+    ]);
+  }, [frontImg, backImg]);
+  const rescuePrompt = useMemo(() => `You are a careful whisky label archivist. Analyze the supplied front label and optional back label of the SAME bottle. Return ONLY valid JSON: {"items":[{...}]}.
+Read the exact bottle name, distillery, bottler, country, region, whisky type, age statement, cask type/number, ABV and PPM. Never invent facts. Unknown text must be "Unknown"; unknown numeric values must be null. Use "OB" only when official bottling is supported. The back label supplements the front label; never create a duplicate bottle from it.
+Return these fields: bottle_name, bottle_en, distillery, distillery_en, bottler, distillery_city, country_code (SCOTLAND/JAPAN/TAIWAN/USA/IRELAND/INDIA/CANADA/OTHER), region, whisky_type, age_statement, cask_type, cask_number, abv, ppm, style_tags, serving_style, food_pairing, distillery_story, flavor_scores (peat/sherry/oak/floral/spice/body from 1 to 5), flavor_tags, flavor_tags_en, nose_notes, palate_notes, finish_notes, tasting_notes, tasting_notes_en.`, []);
+
 
   const handlePhotoUpload = async (file: File, target: 'front' | 'back' | 'menu') => {
     setError('');
@@ -183,6 +210,7 @@ export function ScanModal({
       });
       const json = await res.json();
       if (!res.ok) {
+        if (res.status === 429) await refreshDailyQuota();
         setError(json.message || json.error || 'AI 辨識失敗');
         return;
       }
@@ -193,11 +221,23 @@ export function ScanModal({
       setScanHighball(
         Boolean(items[0]?.style_tags?.some((t) => t.toLowerCase() === 'highball'))
       );
+      await refreshDailyQuota();
     } catch {
       setError(lang === 'zh' ? '網路連線異常，請稍後再試。' : 'Network error.');
     } finally {
       setScanning(false);
     }
+  };
+
+  const applySingleGeminiRescue = async (source: string) => {
+    const parsed = parseGeminiJson(source);
+    const rawItems = Array.isArray(parsed.items) ? parsed.items : [parsed];
+    const items = rawItems.filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === 'object' && !Array.isArray(item)) as unknown as WhiskyScanItem[];
+    if (!items.length || !items[0].bottle_name) throw new Error('Gemini JSON 沒有可用的威士忌辨識結果。');
+    setScanItems(items.slice(0, 5));
+    setActiveIdx(0);
+    setScanNote(items[0].tasting_notes || '');
+    setScanHighball(Boolean(items[0].style_tags?.some((tag) => tag.toLowerCase() === 'highball')));
   };
 
   const handleSaveScannedItem = async () => {
@@ -437,9 +477,14 @@ export function ScanModal({
         {/* Header + 3-mode Tabs */}
         <div className="px-5 pt-4 pb-3 border-b border-line shrink-0 space-y-3">
           <div className="flex items-center justify-between">
-            <h2 className="font-serif text-lg font-bold text-ink">
-              {lang === 'zh' ? '記錄一杯威士忌' : 'Log a Dram'}
-            </h2>
+            <div className="flex items-center gap-3">
+              <h2 className="font-serif text-lg font-bold text-ink">
+                {lang === 'zh' ? '記錄一杯威士忌' : 'Log a Dram'}
+              </h2>
+              {userEmail?.trim().toLowerCase() === 'g7huway0310@gmail.com' && (
+                <a href="/admin/usage" className="text-[10px] font-semibold text-amberBrand underline underline-offset-2">AI 使用量</a>
+              )}
+            </div>
             <button
               type="button"
               onClick={onClose}
@@ -450,7 +495,7 @@ export function ScanModal({
             </button>
           </div>
 
-          <div className="grid grid-cols-3 gap-1.5 p-1 rounded-2xl bg-tagBg">
+          <div className="grid grid-cols-4 gap-1 p-1 rounded-2xl bg-tagBg">
             <button
               type="button"
               onClick={() => {
@@ -463,6 +508,19 @@ export function ScanModal({
             >
               <Camera className="w-3.5 h-3.5 text-amberBrand" />
               {copy.scanBottle}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMode('batch');
+                setError('');
+              }}
+              className={`py-2 px-1 rounded-xl text-[10px] sm:text-xs font-semibold inline-flex items-center justify-center gap-1 transition ${
+                mode === 'batch' ? 'bg-surface text-ink shadow-sm' : 'text-ash hover:text-ink'
+              }`}
+            >
+              <Sparkles className="w-3.5 h-3.5 text-amberBrand" />
+              {lang === 'zh' ? '批次辨識' : 'Batch Scan'}
             </button>
             <button
               type="button"
@@ -500,6 +558,16 @@ export function ScanModal({
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
               <span>{error}</span>
             </div>
+          )}
+
+          {mode === 'batch' && (
+            <WhiskyBatchScanWorkspace
+              userId={userId}
+              lang={lang}
+              onSaveWhisky={onSaveWhisky}
+              onClose={onClose}
+              onBack={() => setMode('bottle')}
+            />
           )}
 
           {/* MODE 1: BOTTLE SCAN */}
@@ -594,10 +662,17 @@ export function ScanModal({
                 </div>
               )}
 
+              {dailyQuota && (
+                <div className="flex items-center justify-between rounded-xl bg-canvas px-3 py-2 text-[10px] text-ash">
+                  <span>今日內建 AI 額度</span>
+                  <strong className={dailyQuota.remaining === 0 ? 'text-copper' : 'text-ink'}>{dailyQuota.remaining} / {dailyQuota.limit} 次剩餘</strong>
+                </div>
+              )}
+
               <button
                 type="button"
                 onClick={handleRunBottleScan}
-                disabled={!frontImg || scanning}
+                disabled={!frontImg || scanning || dailyQuota?.remaining === 0}
                 className="w-full py-3 rounded-2xl bg-caskDeep text-[#F8EFE4] font-semibold text-sm inline-flex items-center justify-center gap-2 hover:opacity-95 transition disabled:opacity-50"
               >
                 {scanning ? (
@@ -612,6 +687,15 @@ export function ScanModal({
                   </>
                 )}
               </button>
+
+              {frontImg && (
+                <GeminiRescuePanel
+                  files={rescueFiles}
+                  prompt={rescuePrompt}
+                  disabled={scanning || saving}
+                  onParsed={applySingleGeminiRescue}
+                />
+              )}
 
               {/* AI Scan Result Preview */}
               {activeScan && (
