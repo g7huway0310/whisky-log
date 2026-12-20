@@ -119,23 +119,45 @@ export default function WhiskyBatchScanWorkspace({ userId, lang, onSaveWhisky, o
     const mapping = pendingEntries.map((entry, index) => {
       const front = photoIndex++;
       const back = entry.back ? photoIndex++ : null;
-      return `Bottle group ${index} (group_index=${index}): front label PHOTO ${front}${back ? `, back label PHOTO ${back}` : ''}. Return photo_indices as 1-based indexes.`;
+      return `酒款組別 ${index}（group_index=${index}）：正標為照片 ${front}${back ? `，背標為照片 ${back}` : ''}。photo_indices 請使用從 1 開始的照片編號。`;
     });
-    return `You are a careful whisky label archivist. Identify each separate bottle group using only its mapped photos. Return ONLY valid JSON: {"items":[...]}.
+    return `你是一位嚴謹的威士忌酒標資料典藏專家。請依照每組照片的對應關係，辨識每一支不同的威士忌。
 
-PHOTO MAPPING:
+【最重要的輸出規則】
+1. 最終只能輸出一個合法 JSON 物件，不得輸出 Markdown 程式碼框、前言、解釋或結語。最外層格式必須是：{"items":[{...}]}。
+2. 所有 JSON 欄位名稱必須使用下方指定的英文 snake_case，不可翻譯欄位名稱。
+3. 酒款名稱、酒廠名稱、品飲筆記、風味標籤等文字內容必須提供繁體中文與英文雙語欄位；英文欄位不得只用中文音譯代替。
+4. 只記錄照片或可靠可確認的事實。不可猜測、補完或杜撰；文字未知填 "Unknown"，數值未知填 null。
+5. 請仔細辨識標籤上的原文拼字、年份、酒精濃度、桶號及批次資訊。看不清楚就填未知，不要推測。
+
+【照片與酒款配對】
 ${mapping.join('\n')}
+- 每個 group_index 只代表一支實體酒瓶，必須從 0 開始並與上方一致。
+- 同一支酒的背標只用來補充正標資訊，絕不可將背標當成另一支酒。
+- 不可跨組混用酒標文字、酒精濃度、桶號或其他資訊。
+- 每組只回傳一筆 item，並填入該酒款實際使用的 photo_indices（從 1 開始）。
 
-RULES:
-- Return one item per bottle group, with group_index exactly matching the zero-based group number above.
-- A back-label photo belongs to the same bottle group. Never create a duplicate item from its back label.
-- Read bottle name, distillery, bottler, country, region, whisky type, age, cask type/number, ABV and PPM faithfully. Never invent facts; use "Unknown" for unknown text and null for unknown numeric fields.
-- Provide Traditional Chinese and English bottle/distillery names, nose/palate/finish/tasting notes, 4-6 flavor_tags, food_pairing, canonical style_tags, and six flavor_scores (peat, sherry, oak, floral, spice, body) from 1.0 to 5.0.
-- Only use "OB" when official bottling is supported. Do not assume Highland, Single Malt or an age statement.
-- Include photo_indices for the photos used by each bottle.
+【辨識規則】
+- 忠實讀取酒款名稱、蒸餾廠、裝瓶商、國家、產區、威士忌類型、年份、桶型／桶號、ABV、PPM。
+- bottler 只有在能確認為酒廠官方裝瓶時才填 "OB"；獨立裝瓶請填標籤上的裝瓶商名稱；無法確認填 "Unknown"。
+- 不可因為蘇格蘭酒就自行推定 Highland、Single Malt 或年份。
+- country_code 僅能使用 SCOTLAND、JAPAN、TAIWAN、USA、IRELAND、INDIA、CANADA、OTHER。
+- 蘇格蘭 region 僅能使用 Islay、Speyside、Highland、Campbeltown、Lowland、Islands；無法確認填 "Unknown"。其他國家請填可確認的正式產區名稱，否則填 "Unknown"。
+- age_statement 必須是年份整數；無年份或無法確認填 null。abv、ppm 必須是數字；無法從標籤確認填 null。
+- cask_type、cask_number 僅填標籤明確資訊；不可用常見酒款資料猜桶型。
+- flavor_scores 六個面向各為 1.0 至 5.0，允許一位小數；若照片無法判斷，可依可確認的酒款風格保守評估，不可假裝是標籤上的客觀數據。
 
-JSON item fields:
-bottle_name, bottle_en, group_index, photo_indices, position_label, distillery, distillery_en, bottler, distillery_city, country_code (SCOTLAND/JAPAN/TAIWAN/USA/IRELAND/INDIA/CANADA/OTHER), region, whisky_type, age_statement, cask_type, cask_number, abv, ppm, style_tags, serving_style, food_pairing, distillery_story, flavor_scores, flavor_tags, flavor_tags_en, nose_notes, palate_notes, finish_notes, tasting_notes, tasting_notes_en.`;
+【雙語內容要求】
+- bottle_name：繁體中文酒款名稱；bottle_en：正式英文酒款名稱。
+- distillery：繁體中文酒廠名稱；distillery_en：正式英文酒廠名稱。
+- nose_notes、palate_notes、finish_notes、tasting_notes、distillery_story、serving_style、food_pairing、flavor_tags：繁體中文。
+- tasting_notes_en、flavor_tags_en：自然且準確的英文。
+- 若無法確認正式中文譯名，可使用常見譯名；沒有可靠譯名時，保留英文原名，不要創造中文品牌名。
+- style_tags 使用標準英文標籤：[Highball, Cask Strength, Single Cask, Non-Chill Filtered, Natural Colour, Peated, Sherry Bomb, Independent Bottler, Mizunara Oak, Wine Cask, Port Finish, Floor Malting, Small Batch]。只選有根據的標籤，不要為了填滿而亂加。
+- flavor_scores 欄位固定為 peat（泥煤煙燻）、sherry（雪莉果乾）、oak（橡木香草）、floral（花果香氣）、spice（辛香料）、body（酒體厚度），數值 1.0–5.0。
+
+【JSON 欄位】
+bottle_name, bottle_en, group_index, photo_indices, position_label, distillery, distillery_en, bottler, distillery_city, country_code, region, whisky_type, age_statement, cask_type, cask_number, abv, ppm, style_tags, serving_style, food_pairing, distillery_story, flavor_scores, flavor_tags, flavor_tags_en, nose_notes, palate_notes, finish_notes, tasting_notes, tasting_notes_en。`;
   }, [pendingEntries]);
 
   const refreshQuota = async () => {

@@ -119,7 +119,7 @@ Return ONLY a valid JSON object (no markdown fences) with these keys:
   if (supabase && userId) {
     const reservation = await reserveWhiskyAiAttempt(supabase);
     if (reservation.error) {
-      return NextResponse.json({ error: 'DAILY_QUOTA_UNAVAILABLE', message: '目前無法確認每日 AI 額度，為避免超額使用，請稍後再試。' }, { status: 503 });
+      return NextResponse.json({ error: 'DAILY_QUOTA_UNAVAILABLE', message: '本站內建 AI 額度服務暫時無法連線，為避免超額使用，本次不會呼叫本站 AI。你仍可直接使用下方「Gemini 外部救援」繼續辨識，不消耗 WhiskyLog 每日 API 額度。' }, { status: 503 });
     }
     if (!reservation.allowed) {
       return NextResponse.json({

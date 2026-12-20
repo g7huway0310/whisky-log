@@ -149,9 +149,27 @@ export function ScanModal({
       ...(backImg ? [new File([backImg.blob], 'whiskylog-back.jpg', { type: backImg.mimeType })] : []),
     ]);
   }, [frontImg, backImg]);
-  const rescuePrompt = useMemo(() => `You are a careful whisky label archivist. Analyze the supplied front label and optional back label of the SAME bottle. Return ONLY valid JSON: {"items":[{...}]}.
-Read the exact bottle name, distillery, bottler, country, region, whisky type, age statement, cask type/number, ABV and PPM. Never invent facts. Unknown text must be "Unknown"; unknown numeric values must be null. Use "OB" only when official bottling is supported. The back label supplements the front label; never create a duplicate bottle from it.
-Return these fields: bottle_name, bottle_en, distillery, distillery_en, bottler, distillery_city, country_code (SCOTLAND/JAPAN/TAIWAN/USA/IRELAND/INDIA/CANADA/OTHER), region, whisky_type, age_statement, cask_type, cask_number, abv, ppm, style_tags, serving_style, food_pairing, distillery_story, flavor_scores (peat/sherry/oak/floral/spice/body from 1 to 5), flavor_tags, flavor_tags_en, nose_notes, palate_notes, finish_notes, tasting_notes, tasting_notes_en.`, []);
+  const rescuePrompt = useMemo(() => `你是一位嚴謹的威士忌酒標資料典藏專家。請辨識照片中的同一支威士忌：第一張為正標，第二張（若有）為同一瓶酒的背標補充資訊，絕不可把背標當成另一支酒。
+
+【輸出規則】
+- 最終只能輸出合法 JSON，不得輸出 Markdown 程式碼框、前言或解釋。最外層格式：{"items":[{...}]}，items 只包含這一支酒的一筆資料。
+- JSON 欄位名稱必須使用指定的英文 snake_case；欄位值依下方規定提供繁體中文及英文。
+- 忠實辨識酒標上的原文與數字，不可猜測或杜撰。未知文字填 "Unknown"，未知數值填 null。
+- 只有能確認為酒廠官方裝瓶時 bottler 才填 "OB"；獨立裝瓶請填標籤上的裝瓶商名稱；無法確認填 "Unknown"。
+- 背標只能補充正標的 ABV、裝瓶商、桶號、批次、容量、年份及法規資訊，不得建立重複酒款。
+
+【雙語欄位】
+- bottle_name、distillery、nose_notes、palate_notes、finish_notes、tasting_notes、distillery_story、serving_style、food_pairing、flavor_tags：繁體中文。
+- bottle_en、distillery_en、flavor_tags_en、tasting_notes_en：正式英文。
+- 若沒有可靠的中文品牌／酒廠譯名，保留英文原名，不要自行創造譯名。
+- country_code 僅能是 SCOTLAND/JAPAN/TAIWAN/USA/IRELAND/INDIA/CANADA/OTHER。
+- 蘇格蘭 region 僅能是 Islay/Speyside/Highland/Campbeltown/Lowland/Islands；無法確認填 "Unknown"。其他國家填可確認的正式產區，否則填 "Unknown"。
+- age_statement 為年份整數或 null；abv、ppm 為數字或 null。cask_type、cask_number 只填有照片根據的資訊。
+- flavor_scores 包含 peat、sherry、oak、floral、spice、body 六個數值，範圍 1.0–5.0，可有一位小數。
+- style_tags 只能使用標準英文標籤：[Highball, Cask Strength, Single Cask, Non-Chill Filtered, Natural Colour, Peated, Sherry Bomb, Independent Bottler, Mizunara Oak, Wine Cask, Port Finish, Floor Malting, Small Batch]，只選有根據的項目。
+
+【JSON 欄位】
+bottle_name, bottle_en, distillery, distillery_en, bottler, distillery_city, country_code, region, whisky_type, age_statement, cask_type, cask_number, abv, ppm, style_tags, serving_style, food_pairing, distillery_story, flavor_scores, flavor_tags, flavor_tags_en, nose_notes, palate_notes, finish_notes, tasting_notes, tasting_notes_en。`, []);
 
 
   const handlePhotoUpload = async (file: File, target: 'front' | 'back' | 'menu') => {
