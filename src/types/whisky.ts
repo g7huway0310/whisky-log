@@ -1,4 +1,5 @@
 export type Lang = 'zh' | 'en';
+export type WhiskyVisibility = 'private' | 'friends' | 'public';
 
 export type CountryCode =
   | 'SCOTLAND'
@@ -64,6 +65,7 @@ export interface WhiskyRecord {
   drank_lat?: number | null;
   drank_lng?: number | null;
   date_source?: 'exif' | 'manual';
+  visibility?: WhiskyVisibility;
   is_public?: boolean;
   allow_comments?: boolean;
   public_nickname?: string;
@@ -98,6 +100,8 @@ export interface PublicWhiskyFeedItem {
   photos: string[];
   drank_at: string;
   created_at: string;
+  visibility?: WhiskyVisibility;
+  is_buddy?: boolean;
   allow_comments: boolean;
   public_nickname: string;
   public_city: string;
@@ -137,6 +141,13 @@ export interface CheersProfile {
   city: string;
   approxLat: number | null;
   approxLng: number | null;
+}
+
+export interface WhiskyBuddy {
+  buddy_user_id: string;
+  nickname: string;
+  city: string;
+  connected_at: string;
 }
 
 export interface WhiskyScanItem {

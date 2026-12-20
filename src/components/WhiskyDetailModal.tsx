@@ -28,7 +28,7 @@ import { blurCoord, loadCheersProfile, saveCheersProfile } from '@/lib/cheersUti
 import { useLang } from '@/components/LangProvider';
 import { HexRadar } from '@/components/HexRadar';
 import { FlavorEditor } from '@/components/FlavorEditor';
-import type { WhiskyFlavorScores, WhiskyRecord } from '@/types/whisky';
+import type { WhiskyFlavorScores, WhiskyRecord, WhiskyVisibility } from '@/types/whisky';
 
 interface WhiskyDetailModalProps {
   whisky: WhiskyRecord;
@@ -70,10 +70,12 @@ export function WhiskyDetailModal({
   const [abvStr, setAbvStr] = useState(whisky.abv != null ? String(whisky.abv) : '');
   const [ppmStr, setPpmStr] = useState(whisky.ppm != null ? String(whisky.ppm) : '');
 
-  // Remote Cheers opt-in state for this bottle
+  // Remote Cheers 3-tier visibility state for this bottle
   const [showCheersSettings, setShowCheersSettings] = useState(false);
   const storedProfile = loadCheersProfile();
-  const [isPublic, setIsPublic] = useState(Boolean(whisky.is_public));
+  const initialVis: WhiskyVisibility =
+    whisky.visibility || (whisky.is_public ? 'public' : 'private');
+  const [visibility, setVisibility] = useState<WhiskyVisibility>(initialVis);
   const [allowComments, setAllowComments] = useState(whisky.allow_comments !== false);
   const [publicNickname, setPublicNickname] = useState(
     whisky.public_nickname || storedProfile.nickname || ''
@@ -82,32 +84,39 @@ export function WhiskyDetailModal({
   const [publicBlurb, setPublicBlurb] = useState(whisky.public_blurb || '');
   const [savingCheers, setSavingCheers] = useState(false);
 
-  const handleSaveCheersSettings = async (nextPublic: boolean, nextAllowComments: boolean) => {
+  const isShared = visibility !== 'private';
+
+  const handleSaveCheersSettings = async (
+    nextVis: WhiskyVisibility,
+    nextAllowComments: boolean
+  ) => {
     setSavingCheers(true);
     try {
+      const shared = nextVis !== 'private';
       const nick = publicNickname.trim() || '威士忌同好';
       const city = publicCity.trim();
-      const approxLat = nextPublic
+      const approxLat = shared
         ? blurCoord(whisky.approx_lat ?? whisky.drank_lat ?? storedProfile.approxLat)
         : null;
-      const approxLng = nextPublic
+      const approxLng = shared
         ? blurCoord(whisky.approx_lng ?? whisky.drank_lng ?? storedProfile.approxLng)
         : null;
 
       await onUpdate({
         ...whisky,
-        is_public: nextPublic,
+        visibility: nextVis,
+        is_public: nextVis === 'public',
         allow_comments: nextAllowComments,
-        public_nickname: nextPublic ? nick : whisky.public_nickname || '',
-        public_city: nextPublic ? city : whisky.public_city || '',
-        public_blurb: nextPublic ? publicBlurb.trim() : whisky.public_blurb || '',
+        public_nickname: shared ? nick : whisky.public_nickname || '',
+        public_city: shared ? city : whisky.public_city || '',
+        public_blurb: shared ? publicBlurb.trim() : whisky.public_blurb || '',
         approx_lat: approxLat,
         approx_lng: approxLng,
         updated_at: new Date().toISOString(),
       });
-      setIsPublic(nextPublic);
+      setVisibility(nextVis);
       setAllowComments(nextAllowComments);
-      if (nextPublic) {
+      if (shared) {
         saveCheersProfile({ nickname: nick, city, approxLat, approxLng });
       }
     } finally {
@@ -324,12 +333,23 @@ export function WhiskyDetailModal({
                 type="button"
                 onClick={() => setShowCheersSettings((v) => !v)}
                 className={`text-xs px-3 py-1.5 rounded-full font-medium inline-flex items-center gap-1 transition border ${
-                  isPublic
+                  isShared
                     ? 'bg-amberBrand text-white border-amberBrand'
                     : 'bg-canvas text-ash border-line hover:text-ink'
                 }`}
               >
-                🥃 {lang === 'zh' ? (isPublic ? '已開放遠端乾杯 ✓' : '開放遠端乾杯') : isPublic ? 'Remote Cheers ✓' : 'Remote Cheers'}
+                🥃{' '}
+                {visibility === 'public'
+                  ? lang === 'zh'
+                    ? '全站乾杯中 ✓'
+                    : 'Public Cheers ✓'
+                  : visibility === 'friends'
+                    ? lang === 'zh'
+                      ? '酒友圈乾杯中 ✓'
+                      : 'Buddies Only ✓'
+                    : lang === 'zh'
+                      ? '開放遠端乾杯'
+                      : 'Remote Cheers'}
               </button>
               <button
                 type="button"
@@ -377,38 +397,40 @@ export function WhiskyDetailModal({
             </div>
           )}
 
-          {/* Remote Cheers Visibility & Comments Panel */}
+          {/* Remote Cheers 3-Tier Visibility & Comments Panel */}
           {showCheersSettings && (
             <div className="rounded-2xl bg-amberBrand/6 border border-amberBrand/25 p-4 space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <div>
-                  <div className="text-xs font-bold text-ink">
-                    🥃 {lang === 'zh' ? '遠端乾杯隱私與留言設定' : 'Remote Cheers Privacy & Notes'}
-                  </div>
-                  <p className="text-[11px] text-ash mt-0.5">
-                    {lang === 'zh'
-                      ? '只會公開酒照、風味與模糊距離；私人筆記、共飲夥伴與精準座標絕不公開。'
-                      : 'Only shares bottle photo, flavor radar & blurred distance. Private notes never leave your cabinet.'}
-                  </p>
+              <div>
+                <div className="text-xs font-bold text-ink">
+                  🥃 {lang === 'zh' ? '遠端乾杯權限與留言設定' : 'Remote Cheers Visibility & Notes'}
                 </div>
-                <button
-                  type="button"
-                  disabled={savingCheers}
-                  onClick={() => void handleSaveCheersSettings(!isPublic, allowComments)}
-                  className={`px-3 py-1.5 rounded-full text-xs font-semibold shrink-0 transition ${
-                    isPublic
-                      ? 'bg-amberBrand text-white'
-                      : 'bg-surface border border-line text-ink hover:border-amberBrand'
-                  }`}
-                >
-                  {isPublic
-                    ? lang === 'zh'
-                      ? '開放中（點此收回）'
-                      : 'Public (Hide)'
-                    : lang === 'zh'
-                      ? '開啟遠端乾杯'
-                      : 'Enable'}
-                </button>
+                <p className="text-[11px] text-ash mt-0.5">
+                  {lang === 'zh'
+                    ? '只會公開酒照、風味與模糊距離；私人筆記、共飲夥伴與精準座標絕不公開。'
+                    : 'Only shares bottle photo, flavor radar & blurred distance. Private notes never leave your cabinet.'}
+                </p>
+              </div>
+
+              <div className="grid grid-cols-3 gap-1.5">
+                {([
+                  { id: 'private', zh: '🔒 僅自己', en: '🔒 Private' },
+                  { id: 'friends', zh: '👥 僅酒友圈', en: '👥 Buddies' },
+                  { id: 'public', zh: '🌍 全站酒館', en: '🌍 Public' },
+                ] as const).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    disabled={savingCheers}
+                    onClick={() => void handleSaveCheersSettings(opt.id, allowComments)}
+                    className={`py-2 px-2 rounded-xl text-xs font-semibold transition border ${
+                      visibility === opt.id
+                        ? 'bg-amberBrand text-white border-amberBrand'
+                        : 'bg-surface text-ash border-line hover:text-ink'
+                    }`}
+                  >
+                    {lang === 'en' ? opt.en : opt.zh}
+                  </button>
+                ))}
               </div>
 
               <div className="space-y-2.5 pt-2 border-t border-amberBrand/15">
@@ -422,7 +444,7 @@ export function WhiskyDetailModal({
                     onClick={() => {
                       const next = !allowComments;
                       setAllowComments(next);
-                      if (isPublic) void handleSaveCheersSettings(true, next);
+                      if (isShared) void handleSaveCheersSettings(visibility, next);
                     }}
                     className={`px-3 py-1 rounded-full text-[11px] font-semibold transition ${
                       allowComments
@@ -465,15 +487,20 @@ export function WhiskyDetailModal({
                   <button
                     type="button"
                     disabled={savingCheers}
-                    onClick={() => void handleSaveCheersSettings(true, allowComments)}
+                    onClick={() =>
+                      void handleSaveCheersSettings(
+                        visibility === 'private' ? 'friends' : visibility,
+                        allowComments
+                      )
+                    }
                     className="px-3.5 py-1.5 rounded-xl bg-caskDeep text-[#F8EFE4] text-xs font-semibold inline-flex items-center gap-1 disabled:opacity-50"
                   >
                     <Check className="w-3.5 h-3.5" />
                     {savingCheers
                       ? copy.saving
                       : lang === 'zh'
-                        ? '儲存並開放遠端乾杯'
-                        : 'Save & Share'}
+                        ? '儲存分享設定'
+                        : 'Save Settings'}
                   </button>
                 </div>
               </div>

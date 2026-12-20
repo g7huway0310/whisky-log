@@ -30,6 +30,7 @@ import type {
   WhiskyFlavorScores,
   WhiskyRecord,
   WhiskyScanItem,
+  WhiskyVisibility,
 } from '@/types/whisky';
 
 interface ScanModalProps {
@@ -88,13 +89,14 @@ export function ScanModal({
   const [dramPlace, setDramPlace] = useState('');
   const [dramQuote, setDramQuote] = useState('');
 
-  // Opt-in Remote Cheers sharing controls (default OFF = private)
+  // Opt-in Remote Cheers sharing controls (default 'private')
   const initialCheersProfile = loadCheersProfile(userEmail);
-  const [sharePublic, setSharePublic] = useState(false);
+  const [visibility, setVisibility] = useState<WhiskyVisibility>('private');
   const [allowComments, setAllowComments] = useState(true);
   const [publicNickname, setPublicNickname] = useState(initialCheersProfile.nickname);
   const [publicCity, setPublicCity] = useState(initialCheersProfile.city);
   const [publicBlurb, setPublicBlurb] = useState('');
+  const isShared = visibility !== 'private';
 
   // Menu Scan state
   const [menuImg, setMenuImg] = useState<CompressedImage | null>(null);
@@ -260,22 +262,23 @@ export function ScanModal({
         drank_lat: drankCoords.lat,
         drank_lng: drankCoords.lng,
         date_source: dateSource,
-        is_public: sharePublic,
+        visibility,
+        is_public: visibility === 'public',
         allow_comments: allowComments,
-        public_nickname: sharePublic
+        public_nickname: isShared
           ? publicNickname.trim() || (userEmail ? userEmail.split('@')[0] : '威士忌同好')
           : '',
-        public_city: sharePublic ? publicCity.trim() || drankLocation.split(',')[0]?.trim() || '' : '',
-        public_blurb: sharePublic ? publicBlurb.trim() : '',
-        approx_lat: sharePublic
+        public_city: isShared ? publicCity.trim() || drankLocation.split(',')[0]?.trim() || '' : '',
+        public_blurb: isShared ? publicBlurb.trim() : '',
+        approx_lat: isShared
           ? blurCoord(drankCoords.lat ?? initialCheersProfile.approxLat)
           : null,
-        approx_lng: sharePublic
+        approx_lng: isShared
           ? blurCoord(drankCoords.lng ?? initialCheersProfile.approxLng)
           : null,
         ai_raw_data: item as unknown as Record<string, unknown>,
       });
-      if (sharePublic) {
+      if (isShared) {
         saveCheersProfile({
           nickname: publicNickname.trim() || initialCheersProfile.nickname,
           city: publicCity.trim() || initialCheersProfile.city,
@@ -388,21 +391,22 @@ export function ScanModal({
         drank_lat: drankCoords.lat,
         drank_lng: drankCoords.lng,
         date_source: dateSource,
-        is_public: sharePublic,
+        visibility,
+        is_public: visibility === 'public',
         allow_comments: allowComments,
-        public_nickname: sharePublic
+        public_nickname: isShared
           ? publicNickname.trim() || (userEmail ? userEmail.split('@')[0] : '威士忌同好')
           : '',
-        public_city: sharePublic ? publicCity.trim() || drankLocation.split(',')[0]?.trim() || '' : '',
-        public_blurb: sharePublic ? publicBlurb.trim() : '',
-        approx_lat: sharePublic
+        public_city: isShared ? publicCity.trim() || drankLocation.split(',')[0]?.trim() || '' : '',
+        public_blurb: isShared ? publicBlurb.trim() : '',
+        approx_lat: isShared
           ? blurCoord(drankCoords.lat ?? initialCheersProfile.approxLat)
           : null,
-        approx_lng: sharePublic
+        approx_lng: isShared
           ? blurCoord(drankCoords.lng ?? initialCheersProfile.approxLng)
           : null,
       });
-      if (sharePublic) {
+      if (isShared) {
         saveCheersProfile({
           nickname: publicNickname.trim() || initialCheersProfile.nickname,
           city: publicCity.trim() || initialCheersProfile.city,
@@ -721,39 +725,41 @@ export function ScanModal({
                     />
                   </div>
 
-                  {/* Opt-in Remote Cheers Toggle */}
+                  {/* 3-Tier Remote Cheers Visibility Selector */}
                   <div className="rounded-2xl bg-amberBrand/6 border border-amberBrand/20 p-3.5 space-y-2.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <div>
-                        <div className="text-xs font-semibold text-ink">
-                          🥃 {lang === 'zh' ? '開放遠端乾杯' : 'Open to Remote Cheers'}
-                        </div>
-                        <div className="text-[10px] text-ash">
-                          {lang === 'zh'
-                            ? '僅公開酒照、風味與模糊距離，私密筆記絕不公開'
-                            : 'Shares photo, radar & blurred distance only'}
-                        </div>
+                    <div>
+                      <div className="text-xs font-semibold text-ink">
+                        🥃 {lang === 'zh' ? '遠端乾杯分享權限' : 'Remote Cheers Visibility'}
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => setSharePublic((v) => !v)}
-                        className={`px-3 py-1 rounded-full text-xs font-semibold transition ${
-                          sharePublic
-                            ? 'bg-amberBrand text-white'
-                            : 'bg-surface border border-line text-ash'
-                        }`}
-                      >
-                        {sharePublic
-                          ? lang === 'zh'
-                            ? '已開放 ✓'
-                            : 'Public ✓'
-                          : lang === 'zh'
-                            ? '僅自己看'
-                            : 'Private'}
-                      </button>
+                      <div className="text-[10px] text-ash mt-0.5">
+                        {lang === 'zh'
+                          ? '僅公開酒照、風味與模糊距離，私密筆記絕不公開'
+                          : 'Shares photo, radar & blurred distance only'}
+                      </div>
                     </div>
 
-                    {sharePublic && (
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {([
+                        { id: 'private', zh: '🔒 僅自己', en: '🔒 Private' },
+                        { id: 'friends', zh: '👥 酒友圈', en: '👥 Buddies' },
+                        { id: 'public', zh: '🌍 全站酒館', en: '🌍 Public' },
+                      ] as const).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => setVisibility(opt.id)}
+                          className={`py-1.5 px-2 rounded-xl text-[11px] font-semibold transition border ${
+                            visibility === opt.id
+                              ? 'bg-amberBrand text-white border-amberBrand'
+                              : 'bg-surface text-ash border-line hover:text-ink'
+                          }`}
+                        >
+                          {lang === 'en' ? opt.en : opt.zh}
+                        </button>
+                      ))}
+                    </div>
+
+                    {isShared && (
                       <div className="space-y-2 pt-2 border-t border-amberBrand/15">
                         <div className="flex items-center justify-between">
                           <span className="text-[11px] text-ink font-medium">
@@ -1204,39 +1210,41 @@ export function ScanModal({
                 />
               </div>
 
-              {/* Opt-in Remote Cheers Toggle (Manual) */}
+              {/* 3-Tier Remote Cheers Visibility Selector (Manual) */}
               <div className="rounded-2xl bg-amberBrand/6 border border-amberBrand/20 p-3.5 space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <div>
-                    <div className="text-xs font-semibold text-ink">
-                      🥃 {lang === 'zh' ? '開放遠端乾杯' : 'Open to Remote Cheers'}
-                    </div>
-                    <div className="text-[10px] text-ash">
-                      {lang === 'zh'
-                        ? '僅公開酒照、風味與模糊距離，私密筆記絕不公開'
-                        : 'Shares photo, radar & blurred distance only'}
-                    </div>
+                <div>
+                  <div className="text-xs font-semibold text-ink">
+                    🥃 {lang === 'zh' ? '遠端乾杯分享權限' : 'Remote Cheers Visibility'}
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setSharePublic((v) => !v)}
-                    className={`px-3 py-1 rounded-full text-xs font-semibold transition ${
-                      sharePublic
-                        ? 'bg-amberBrand text-white'
-                        : 'bg-surface border border-line text-ash'
-                    }`}
-                  >
-                    {sharePublic
-                      ? lang === 'zh'
-                        ? '已開放 ✓'
-                        : 'Public ✓'
-                      : lang === 'zh'
-                        ? '僅自己看'
-                        : 'Private'}
-                  </button>
+                  <div className="text-[10px] text-ash mt-0.5">
+                    {lang === 'zh'
+                      ? '僅公開酒照、風味與模糊距離，私密筆記絕不公開'
+                      : 'Shares photo, radar & blurred distance only'}
+                  </div>
                 </div>
 
-                {sharePublic && (
+                <div className="grid grid-cols-3 gap-1.5">
+                  {([
+                    { id: 'private', zh: '🔒 僅自己', en: '🔒 Private' },
+                    { id: 'friends', zh: '👥 酒友圈', en: '👥 Buddies' },
+                    { id: 'public', zh: '🌍 全站酒館', en: '🌍 Public' },
+                  ] as const).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setVisibility(opt.id)}
+                      className={`py-1.5 px-2 rounded-xl text-[11px] font-semibold transition border ${
+                        visibility === opt.id
+                          ? 'bg-amberBrand text-white border-amberBrand'
+                          : 'bg-surface text-ash border-line hover:text-ink'
+                      }`}
+                    >
+                      {lang === 'en' ? opt.en : opt.zh}
+                    </button>
+                  ))}
+                </div>
+
+                {isShared && (
                   <div className="space-y-2 pt-2 border-t border-amberBrand/15">
                     <div className="flex items-center justify-between">
                       <span className="text-[11px] text-ink font-medium">

@@ -13,10 +13,11 @@ import {
   X,
   RotateCcw,
   Sparkles,
+  QrCode,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { deleteWhiskyPhotos } from '@/lib/photoStorage';
-import { formatDistanceLabel } from '@/lib/cheersUtils';
+import { formatDistanceLabel, loadCheersProfile } from '@/lib/cheersUtils';
 import { UI_COPY } from '@/lib/i18n';
 import { WHISKY_COUNTRIES } from '@/lib/whiskyRegions';
 import { formatStyleTag, isHighballWhisky } from '@/lib/whiskyTags';
@@ -71,6 +72,13 @@ const RemoteCheersView = dynamic(
   }
 );
 
+const InviteBuddyModal = dynamic(
+  () => import('@/components/InviteBuddyModal').then((m) => m.InviteBuddyModal),
+  { ssr: false }
+);
+
+const PENDING_INVITE_KEY = 'whiskylog_pending_invite_v1';
+
 interface WhiskyLibraryAppProps {
   mode: 'cloud' | 'demo';
   userId: string;
@@ -101,8 +109,52 @@ export function WhiskyLibraryApp({
   const [styleTagFilter, setStyleTagFilter] = useState<string | null>(null);
   const [selectedWhisky, setSelectedWhisky] = useState<WhiskyRecord | null>(null);
   const [showScanModal, setShowScanModal] = useState(false);
+  const [showInviteModal, setShowInviteModal] = useState(false);
+  const [inviteBanner, setInviteBanner] = useState<string | null>(null);
   const [latestIncomingCheer, setLatestIncomingCheer] = useState<WhiskyCheer | null>(null);
   const [incomingCheersCount, setIncomingCheersCount] = useState(0);
+
+  // Auto-redeem ?invite=WLOG-XXXX from URL or pending login invite
+  useEffect(() => {
+    let code = '';
+    try {
+      const url = new URL(window.location.href);
+      const fromUrl = url.searchParams.get('invite')?.trim().toUpperCase() || '';
+      if (fromUrl) {
+        code = fromUrl;
+        url.searchParams.delete('invite');
+        window.history.replaceState({}, '', url.pathname + url.search + url.hash);
+      } else {
+        code = (window.localStorage.getItem(PENDING_INVITE_KEY) || '').trim().toUpperCase();
+      }
+      if (code) {
+        window.localStorage.removeItem(PENDING_INVITE_KEY);
+      }
+    } catch {
+      return;
+    }
+
+    if (!code) return;
+
+    if (mode === 'demo') {
+      setInviteBanner(`🥂 展示模式：已接受邀請碼 ${code}！`);
+      setActiveTab('cheers');
+      return;
+    }
+
+    const supabase = createClient();
+    void supabase
+      .rpc('redeem_buddy_invite', { p_code: code })
+      .then(({ data }) => {
+        const res = (data || {}) as { status?: string; nickname?: string; city?: string };
+        if (res.status === 'connected') {
+          setInviteBanner(
+            `🥂 已與「${res.nickname || '威士忌酒友'}」${res.city ? `（${res.city}）` : ''}成為互認酒友！現在可以互看酒友圈酒款並隔空乾杯 🥃`
+          );
+          setActiveTab('cheers');
+        }
+      });
+  }, [mode]);
 
   // Non-blocking background check for recent incoming remote cheers
   useEffect(() => {
@@ -337,6 +389,16 @@ export function WhiskyLibraryApp({
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setShowInviteModal(true)}
+              title={lang === 'zh' ? '我的乾杯邀請卡' : 'My Invite Card'}
+              className="text-xs font-semibold px-3 py-1.5 rounded-full bg-amberBrand/10 border border-amberBrand/30 text-amberBrand hover:bg-amberBrand hover:text-white inline-flex items-center gap-1 transition"
+            >
+              <QrCode className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">{lang === 'zh' ? '邀請卡' : 'Invite'}</span>
+            </button>
+
             <button
               type="button"
               onClick={toggleLang}
@@ -592,6 +654,8 @@ export function WhiskyLibraryApp({
             userEmail={userEmail}
             myWhiskies={whiskies}
             onIncomingCheersCount={setIncomingCheersCount}
+            inviteBanner={inviteBanner}
+            onDismissInviteBanner={() => setInviteBanner(null)}
           />
         )}
       </main>
@@ -694,6 +758,17 @@ export function WhiskyLibraryApp({
           existingWhiskies={whiskies}
           onClose={() => setShowScanModal(false)}
           onSaveWhisky={handleSaveNewWhisky}
+        />
+      )}
+
+      {showInviteModal && (
+        <InviteBuddyModal
+          mode={mode}
+          userId={userId}
+          profile={loadCheersProfile(userEmail)}
+          latestWhisky={whiskies[0] || null}
+          totalDrams={whiskies.length}
+          onClose={() => setShowInviteModal(false)}
         />
       )}
     </div>

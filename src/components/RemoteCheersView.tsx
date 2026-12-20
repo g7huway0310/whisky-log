@@ -1,5 +1,6 @@
 'use client';
 
+import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   MapPin,
@@ -12,6 +13,9 @@ import {
   Check,
   ShieldCheck,
   Lock,
+  QrCode,
+  Users,
+  Globe,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import {
@@ -37,12 +41,19 @@ import type {
   WhiskyRecord,
 } from '@/types/whisky';
 
+const InviteBuddyModal = dynamic(
+  () => import('@/components/InviteBuddyModal').then((m) => m.InviteBuddyModal),
+  { ssr: false }
+);
+
 interface RemoteCheersViewProps {
   mode: 'cloud' | 'demo';
   userId: string;
   userEmail?: string;
   myWhiskies: WhiskyRecord[];
   onIncomingCheersCount?: (count: number) => void;
+  inviteBanner?: string | null;
+  onDismissInviteBanner?: () => void;
 }
 
 export function RemoteCheersView({
@@ -51,9 +62,13 @@ export function RemoteCheersView({
   userEmail,
   myWhiskies,
   onIncomingCheersCount,
+  inviteBanner,
+  onDismissInviteBanner,
 }: RemoteCheersViewProps) {
   const { lang } = useLang();
 
+  const [scope, setScope] = useState<'all' | 'friends'>('all');
+  const [showInviteModal, setShowInviteModal] = useState(false);
   const [profile, setProfile] = useState<CheersProfile>(() => loadCheersProfile(userEmail));
   const [editingProfile, setEditingProfile] = useState(false);
   const [locating, setLocating] = useState(false);
@@ -88,13 +103,29 @@ export function RemoteCheersView({
     return map;
   }, [myWhiskies, lang]);
 
+  // Fast O(1) Sets for Same-Dram / Same-Distillery Resonance detection
+  const myCabinetLookup = useMemo(() => {
+    const bottleKeys = new Set<string>();
+    const distilleryKeys = new Set<string>();
+    const norm = (s?: string) => (s || '').toLowerCase().replace(/\s+/g, '').trim();
+    for (const w of myWhiskies) {
+      if (w.bottle_name) bottleKeys.add(norm(w.bottle_name));
+      if (w.bottle_en) bottleKeys.add(norm(w.bottle_en));
+      if (w.distillery && w.distillery !== 'Unknown Distillery') {
+        distilleryKeys.add(norm(w.distillery));
+      }
+      if (w.distillery_en) distilleryKeys.add(norm(w.distillery_en));
+    }
+    return { bottleKeys, distilleryKeys, norm };
+  }, [myWhiskies]);
+
   const loadFeed = useCallback(async () => {
     setLoading(true);
     try {
       if (mode === 'demo') {
-        // Combine demo public feed + any user whiskies marked is_public in demo mode
+        // Combine demo public feed + any user whiskies marked friends/public in demo mode
         const ownPublic: PublicWhiskyFeedItem[] = myWhiskies
-          .filter((w) => w.is_public)
+          .filter((w) => w.is_public || w.visibility === 'public' || w.visibility === 'friends')
           .map((w) => ({
             id: w.id,
             user_id: w.user_id,
@@ -117,6 +148,8 @@ export function RemoteCheersView({
             photos: w.photos,
             drank_at: w.drank_at,
             created_at: w.created_at,
+            visibility: w.visibility || (w.is_public ? 'public' : 'private'),
+            is_buddy: false,
             allow_comments: w.allow_comments !== false,
             public_nickname: w.public_nickname || profile.nickname || '威士忌同好',
             public_city: w.public_city || profile.city || '台北',
@@ -126,7 +159,11 @@ export function RemoteCheersView({
             cheers_count: 0,
             comments_count: 0,
           }));
-        setFeed([...ownPublic, ...DEMO_PUBLIC_FEED]);
+        const demoItems =
+          scope === 'friends'
+            ? DEMO_PUBLIC_FEED.slice(0, 1).map((d) => ({ ...d, is_buddy: true, visibility: 'friends' as const }))
+            : DEMO_PUBLIC_FEED;
+        setFeed([...ownPublic, ...demoItems]);
         setIncomingCheers(DEMO_INCOMING_CHEERS);
         onIncomingCheersCount?.(DEMO_INCOMING_CHEERS.length);
         return;
@@ -134,7 +171,7 @@ export function RemoteCheersView({
 
       const supabase = createClient();
       const [feedRes, cheersRes] = await Promise.all([
-        supabase.rpc('get_public_whisky_cheers_feed', { p_limit: 40 }),
+        supabase.rpc('get_whisky_cheers_feed', { p_scope: scope, p_limit: 40 }),
         supabase
           .from('whisky_cheers')
           .select('*')
@@ -166,7 +203,7 @@ export function RemoteCheersView({
     } finally {
       setLoading(false);
     }
-  }, [mode, myWhiskies, onIncomingCheersCount, profile.approxLat, profile.approxLng, profile.city, profile.nickname, userId]);
+  }, [mode, myWhiskies, onIncomingCheersCount, profile.approxLat, profile.approxLng, profile.city, profile.nickname, scope, userId]);
 
   useEffect(() => {
     void loadFeed();
@@ -423,9 +460,25 @@ export function RemoteCheersView({
 
   return (
     <div className="space-y-5">
-      {/* Header + My Bar Seat Identity Card */}
+      {/* Buddy Connected Celebration Banner */}
+      {inviteBanner && (
+        <div className="rounded-2xl bg-amberBrand text-white px-4 py-3 text-xs font-semibold flex items-center justify-between gap-2 shadow-sm">
+          <span>{inviteBanner}</span>
+          {onDismissInviteBanner && (
+            <button
+              type="button"
+              onClick={onDismissInviteBanner}
+              className="text-white/80 hover:text-white px-1"
+            >
+              ✕
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Header + Scope Switcher + QR Invite Card CTA */}
       <section className="bg-surface rounded-[24px] border border-line p-5 space-y-4">
-        <div className="flex items-start justify-between gap-3">
+        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
           <div>
             <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-amberBrand">
               <Sparkles className="w-4 h-4" />
@@ -433,17 +486,51 @@ export function RemoteCheersView({
             </div>
             <p className="text-xs text-ash mt-1 leading-relaxed">
               {lang === 'zh'
-                ? '與遠方酒友隔空碰杯！每杯酒預設私密，僅主動勾選「開放遠端乾杯」的酒款會出現在這裡。'
-                : 'Clink glasses across miles. Every dram is private by default — only opt-in drams appear here.'}
+                ? '可自由選擇「👥 酒友圈」或「🌍 全站酒館」隔空乾杯，分享專屬 QR 邀請卡給喝酒夥伴吧。'
+                : 'Clink glasses with close Whisky Buddies or across the whole bar — share your QR invite card anytime.'}
             </p>
           </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setShowInviteModal(true)}
+              className="px-3.5 py-2 rounded-full bg-amberBrand hover:bg-[#7A3B10] text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-sm transition"
+            >
+              <QrCode className="w-3.5 h-3.5" />
+              {lang === 'zh' ? '乾杯邀請卡' : 'Invite Card'}
+            </button>
+            <button
+              type="button"
+              onClick={() => void loadFeed()}
+              className="p-2 rounded-full bg-canvas border border-line text-ash hover:text-amberBrand transition"
+              aria-label="Refresh"
+            >
+              <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+            </button>
+          </div>
+        </div>
+
+        {/* All vs Friends Circle Scope Pills */}
+        <div className="inline-flex p-1 rounded-full bg-tagBg">
           <button
             type="button"
-            onClick={() => void loadFeed()}
-            className="p-2 rounded-full bg-canvas border border-line text-ash hover:text-amberBrand transition shrink-0"
-            aria-label="Refresh"
+            onClick={() => setScope('all')}
+            className={`px-3.5 py-1.5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 transition ${
+              scope === 'all' ? 'bg-caskDeep text-[#F8EFE4] shadow-sm' : 'text-ash hover:text-ink'
+            }`}
           >
-            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+            <Globe className="w-3.5 h-3.5" />
+            {lang === 'zh' ? '全部酒館' : 'All Bars'}
+          </button>
+          <button
+            type="button"
+            onClick={() => setScope('friends')}
+            className={`px-3.5 py-1.5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 transition ${
+              scope === 'friends' ? 'bg-caskDeep text-[#F8EFE4] shadow-sm' : 'text-ash hover:text-ink'
+            }`}
+          >
+            <Users className="w-3.5 h-3.5" />
+            {lang === 'zh' ? '我的酒友圈' : 'My Buddies'}
           </button>
         </div>
 
@@ -662,6 +749,19 @@ export function RemoteCheersView({
             const itemComments = commentsByWhisky[item.id] || [];
             const highballReady = isHighballWhisky(item);
 
+            // Same-Bottle / Same-Distillery Resonance check against user's own cabinet
+            const sameBottle =
+              !isOwner &&
+              (myCabinetLookup.bottleKeys.has(myCabinetLookup.norm(item.bottle_name)) ||
+                (Boolean(item.bottle_en) &&
+                  myCabinetLookup.bottleKeys.has(myCabinetLookup.norm(item.bottle_en))));
+            const sameDistillery =
+              !isOwner &&
+              !sameBottle &&
+              (myCabinetLookup.distilleryKeys.has(myCabinetLookup.norm(item.distillery)) ||
+                (Boolean(item.distillery_en) &&
+                  myCabinetLookup.distilleryKeys.has(myCabinetLookup.norm(item.distillery_en))));
+
             return (
               <article
                 key={item.id}
@@ -683,6 +783,16 @@ export function RemoteCheersView({
                             {lang === 'zh' ? '我的這杯' : 'You'}
                           </span>
                         )}
+                        {item.is_buddy && !isOwner && (
+                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-amberBrand/12 text-amberBrand font-semibold">
+                            👥 {lang === 'zh' ? '酒友' : 'Buddy'}
+                          </span>
+                        )}
+                        {item.visibility === 'friends' && (
+                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-caskDeep/10 text-caskDeep font-medium">
+                            {lang === 'zh' ? '僅酒友可見' : 'Buddies only'}
+                          </span>
+                        )}
                       </div>
                       <div className="text-[11px] text-amberBrand font-medium inline-flex items-center gap-1">
                         <MapPin className="w-3 h-3 shrink-0" />
@@ -694,6 +804,20 @@ export function RemoteCheersView({
                     {formatRelativeTime(item.created_at, lang)}
                   </span>
                 </div>
+
+                {/* Same-Bottle / Same-Distillery Resonance Strip */}
+                {(sameBottle || sameDistillery) && (
+                  <div className="rounded-xl bg-[#FFFBEB] border border-[#FDE68A] px-3 py-1.5 text-[11px] font-semibold text-[#92400E] inline-flex items-center gap-1.5">
+                    ✨{' '}
+                    {sameBottle
+                      ? lang === 'zh'
+                        ? '你也喝過同款酒！快向他隔空乾一杯 🥃'
+                        : 'You logged this exact bottle! Send a clink 🥃'
+                      : lang === 'zh'
+                        ? `同酒廠共鳴（${item.distillery}）`
+                        : `Same distillery resonance (${item.distillery})`}
+                  </div>
+                )}
 
                 {/* Public Blurb */}
                 {item.public_blurb && (
@@ -921,6 +1045,18 @@ export function RemoteCheersView({
             : 'Enjoy responsibly · Legal drinking age only'}
         </span>
       </footer>
+
+      {showInviteModal && (
+        <InviteBuddyModal
+          mode={mode}
+          userId={userId}
+          profile={profile}
+          latestWhisky={latestMyWhisky}
+          totalDrams={myWhiskies.length}
+          onClose={() => setShowInviteModal(false)}
+          onBuddiesChanged={() => void loadFeed()}
+        />
+      )}
     </div>
   );
 }

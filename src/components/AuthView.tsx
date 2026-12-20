@@ -1,10 +1,12 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Mail, Sparkles, CheckCircle2 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { BrandLogo } from '@/components/BrandLogo';
 import { useLang } from '@/components/LangProvider';
+
+const PENDING_INVITE_KEY = 'whiskylog_pending_invite_v1';
 
 export function AuthView() {
   const { lang, toggleLang } = useLang();
@@ -12,6 +14,23 @@ export function AuthView() {
   const [loading, setLoading] = useState(false);
   const [sent, setSent] = useState(false);
   const [error, setError] = useState('');
+  const [inviteCode, setInviteCode] = useState('');
+
+  useEffect(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const fromUrl = params.get('invite')?.trim().toUpperCase();
+      if (fromUrl) {
+        window.localStorage.setItem(PENDING_INVITE_KEY, fromUrl);
+        setInviteCode(fromUrl);
+      } else {
+        const saved = window.localStorage.getItem(PENDING_INVITE_KEY);
+        if (saved) setInviteCode(saved);
+      }
+    } catch {
+      // Ignore storage access errors
+    }
+  }, []);
 
   const handleGoogleLogin = async () => {
     setError('');
@@ -68,11 +87,24 @@ export function AuthView() {
           </button>
         </div>
 
-        <p className="text-sm text-ash leading-relaxed mb-7">
+        <p className="text-sm text-ash leading-relaxed mb-5">
           {lang === 'zh'
             ? '拍下酒標或酒吧酒單，AI 3 秒拆解年份、用桶、PPM 與六維風味輪廓，收藏每一杯值得記住的威士忌與那晚共飲的人。'
             : 'Snap a bottle label or whisky bar menu. AI extracts age, cask, ABV, PPM, and a 6-axis flavor radar — preserving every dram and the company you shared it with.'}
         </p>
+
+        {inviteCode && (
+          <div className="mb-5 rounded-2xl bg-[#FFFBEB] border border-[#FDE68A] px-4 py-3 text-xs text-[#92400E] space-y-0.5">
+            <div className="font-bold">
+              🥂 {lang === 'zh' ? '你收到了一張威士忌酒友乾杯邀請函！' : 'You received a WhiskyLog Buddy Invite!'}
+            </div>
+            <p className="text-[11px] opacity-90">
+              {lang === 'zh'
+                ? `登入後會自動使用邀請碼 ${inviteCode} 加入對方的酒友圈，馬上隔空乾一杯 🥃`
+                : `Sign in to auto-connect using invite code ${inviteCode} 🥃`}
+            </p>
+          </div>
+        )}
 
         <button
           type="button"

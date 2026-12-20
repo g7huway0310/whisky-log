@@ -43,6 +43,7 @@ export const WHISKY_SELECT_COLUMNS = [
   'drank_lat',
   'drank_lng',
   'date_source',
+  'visibility',
   'is_public',
   'allow_comments',
   'public_nickname',
