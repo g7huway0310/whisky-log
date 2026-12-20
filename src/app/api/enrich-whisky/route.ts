@@ -84,28 +84,36 @@ export async function POST(request: Request) {
     );
   }
 
-  const prompt = `Search official distillery and whisky database sources (Whiskybase, Distillery official site, Master of Malt) for this whisky:
-Bottle: ${bottleName}
-Distillery: ${distillery || 'Unknown'}
-Region hint: ${body.region || 'Unknown'}
+  const prompt = `請查詢官方蒸餾廠網站及可信賴的威士忌資料庫（例如 Whiskybase、蒸餾廠官方網站、Master of Malt），補充以下威士忌的規格資料。
 
-Return ONLY a valid JSON object (no markdown fences) with these keys:
+酒款英文名稱：${bottleName}
+蒸餾廠：${distillery || 'Unknown'}
+產區提示：${body.region || 'Unknown'}
+
+【查證原則】
+1. 優先採用蒸餾廠官方資料，其次才使用可信賴的專業威士忌資料庫。
+2. 不可只根據酒款名稱推測年份、桶型、ABV、PPM 或裝瓶商。
+3. 找不到可靠來源或來源互相矛盾時，數值填 null，文字填 "Unknown"。
+4. JSON 欄位名稱及標準代碼維持英文；說明性文字使用繁體中文。
+5. 最終只能回傳有效 JSON 物件，不得輸出 Markdown 程式碼框或額外說明。
+
+【回傳 JSON 欄位與格式】
 {
-  "bottler": "OB or Independent Bottler name",
+  "bottler": "OB 或獨立裝瓶商正式名稱；無法確認填 Unknown",
   "country_code": "SCOTLAND|JAPAN|TAIWAN|USA|IRELAND|INDIA|CANADA|OTHER",
-  "region": "region name",
+  "region": "正式產區名稱",
   "whisky_type": "Single Malt|Blended Malt|Blended|Bourbon|Rye|Single Grain|Single Pot Still",
-  "age_statement": number or null,
-  "cask_type": "detailed cask maturation in English/zh",
-  "abv": number or null,
-  "ppm": number or null,
-  "style_tags": ["Cask Strength", "Non-Chill Filtered", ...],
-  "serving_style": "recommended serving style in Traditional Chinese",
-  "food_pairing": ["2-3 pairings in Traditional Chinese"],
-  "distillery_story": "concise 2-sentence distillery/expression story in Traditional Chinese",
-  "nose_notes": "Traditional Chinese nose notes",
-  "palate_notes": "Traditional Chinese palate notes",
-  "finish_notes": "Traditional Chinese finish notes"
+  "age_statement": 整數年份或 null,
+  "cask_type": "具體熟成桶型（繁體中文，必要時附英文原文）",
+  "abv": 數字或 null,
+  "ppm": 數字或 null,
+  "style_tags": ["Cask Strength", "Non-Chill Filtered" 等標準英文標籤],
+  "serving_style": "繁體中文建議飲用方式",
+  "food_pairing": ["繁體中文餐食搭配 2–3 項"],
+  "distillery_story": "繁體中文酒廠／酒款故事，約 2 句",
+  "nose_notes": "繁體中文香氣描述",
+  "palate_notes": "繁體中文口感描述",
+  "finish_notes": "繁體中文尾韻描述"
 }`;
 
   const payload = {
