@@ -1,0 +1,1059 @@
+'use client';
+
+import { useRef, useState } from 'react';
+import {
+  X,
+  Camera,
+  Sparkles,
+  FileText,
+  PenLine,
+  Upload,
+  Loader2,
+  Check,
+  MapPin,
+  AlertCircle,
+  CheckCircle2,
+} from 'lucide-react';
+import { UI_COPY } from '@/lib/i18n';
+import { WHISKY_COUNTRIES, getCountryMeta } from '@/lib/whiskyRegions';
+import { WHISKY_STYLE_TAGS, WHISKY_TYPES, formatStyleTag, formatWhiskyType } from '@/lib/whiskyTags';
+import { compressWhiskyImage, type CompressedImage } from '@/lib/imageUtils';
+import { extractPhotoExif } from '@/lib/exifUtils';
+import { uploadWhiskyPhoto } from '@/lib/photoStorage';
+import { useLang } from '@/components/LangProvider';
+import { HexRadar } from '@/components/HexRadar';
+import { FlavorEditor } from '@/components/FlavorEditor';
+import type {
+  BarMenuRecommendation,
+  CountryCode,
+  WhiskyFlavorScores,
+  WhiskyRecord,
+  WhiskyScanItem,
+} from '@/types/whisky';
+
+interface ScanModalProps {
+  userId: string;
+  existingWhiskies: WhiskyRecord[];
+  onClose: () => void;
+  onSaveWhisky: (record: Omit<WhiskyRecord, 'id' | 'created_at'>) => Promise<void>;
+}
+
+type ModalMode = 'bottle' | 'menu' | 'manual';
+
+const DEFAULT_SCORES: WhiskyFlavorScores = {
+  peat: 2.5,
+  sherry: 3.5,
+  oak: 3.5,
+  floral: 3.0,
+  spice: 3.0,
+  body: 3.5,
+};
+
+export function ScanModal({
+  userId,
+  existingWhiskies,
+  onClose,
+  onSaveWhisky,
+}: ScanModalProps) {
+  const { lang } = useLang();
+  const copy = UI_COPY[lang];
+
+  const [mode, setMode] = useState<ModalMode>('bottle');
+  const [error, setError] = useState('');
+
+  // Shared photo / EXIF state
+  const [frontImg, setFrontImg] = useState<CompressedImage | null>(null);
+  const [backImg, setBackImg] = useState<CompressedImage | null>(null);
+  const [drankAt, setDrankAt] = useState(() => new Date().toISOString().slice(0, 10));
+  const [drankLocation, setDrankLocation] = useState('');
+  const [drankCoords, setDrankCoords] = useState<{ lat: number | null; lng: number | null }>({
+    lat: null,
+    lng: null,
+  });
+  const [dateSource, setDateSource] = useState<'exif' | 'manual'>('manual');
+
+  // Bottle Scan state
+  const [scanning, setScanning] = useState(false);
+  const [scanItems, setScanItems] = useState<WhiskyScanItem[]>([]);
+  const [activeIdx, setActiveIdx] = useState(0);
+  const [saving, setSaving] = useState(false);
+
+  // Editable personal note + Dram Moment for scanned item
+  const [scanNote, setScanNote] = useState('');
+  const [dramWith, setDramWith] = useState('');
+  const [dramPlace, setDramPlace] = useState('');
+  const [dramQuote, setDramQuote] = useState('');
+
+  // Menu Scan state
+  const [menuImg, setMenuImg] = useState<CompressedImage | null>(null);
+  const [menuLoading, setMenuLoading] = useState(false);
+  const [recommendations, setRecommendations] = useState<BarMenuRecommendation[]>([]);
+
+  // Manual form state
+  const [mBottleName, setMBottleName] = useState('');
+  const [mBottleEn, setMBottleEn] = useState('');
+  const [mDistillery, setMDistillery] = useState('');
+  const [mBottler, setMBottler] = useState('OB');
+  const [mCountry, setMCountry] = useState<CountryCode>('SCOTLAND');
+  const [mRegion, setMRegion] = useState('Islay');
+  const [mType, setMType] = useState('Single Malt');
+  const [mAge, setMAge] = useState('');
+  const [mAbv, setMAbv] = useState('');
+  const [mPpm, setMPpm] = useState('');
+  const [mCask, setMCask] = useState('');
+  const [mStyleTags, setMStyleTags] = useState<string[]>([]);
+  const [mScores, setMScores] = useState<WhiskyFlavorScores>(DEFAULT_SCORES);
+  const [mFlavorTags, setMFlavorTags] = useState<string[]>(['雪莉果乾', '橡木香草']);
+  const [mNose, setMNose] = useState('');
+  const [mPalate, setMPalate] = useState('');
+  const [mFinish, setMFinish] = useState('');
+  const [mNote, setMNote] = useState('');
+
+  const frontInputRef = useRef<HTMLInputElement>(null);
+  const backInputRef = useRef<HTMLInputElement>(null);
+  const menuInputRef = useRef<HTMLInputElement>(null);
+
+  const handlePhotoUpload = async (file: File, target: 'front' | 'back' | 'menu') => {
+    setError('');
+    try {
+      const compressed = await compressWhiskyImage(file);
+      if (target === 'menu') {
+        setMenuImg(compressed);
+        setRecommendations([]);
+        return;
+      }
+
+      if (target === 'front') {
+        setFrontImg(compressed);
+        const exif = await extractPhotoExif(file);
+        if (exif.takenAtIso) {
+          setDrankAt(exif.takenAtIso.slice(0, 10));
+          setDateSource('exif');
+        }
+        if (exif.lat !== null && exif.lng !== null) {
+          setDrankCoords({ lat: exif.lat, lng: exif.lng });
+          try {
+            const geoRes = await fetch(
+              `/api/reverse-geocode?lat=${exif.lat}&lng=${exif.lng}&lang=${lang}`
+            );
+            if (geoRes.ok) {
+              const geo = await geoRes.json();
+              if (geo.location) setDrankLocation(geo.location);
+            }
+          } catch {
+            // Non-blocking
+          }
+        }
+      } else {
+        setBackImg(compressed);
+      }
+    } catch {
+      setError(lang === 'zh' ? '圖片讀取失敗，請換一張照片重試。' : 'Failed to process image.');
+    }
+  };
+
+  const handleRunBottleScan = async () => {
+    if (!frontImg) return;
+    setError('');
+    setScanning(true);
+    setScanItems([]);
+    try {
+      const images = [
+        { mimeType: frontImg.mimeType, data: frontImg.base64 },
+        ...(backImg ? [{ mimeType: backImg.mimeType, data: backImg.base64 }] : []),
+      ];
+      const res = await fetch('/api/scan', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ images }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        setError(json.message || json.error || 'AI 辨識失敗');
+        return;
+      }
+      const items = (json.items || []) as WhiskyScanItem[];
+      setScanItems(items);
+      setActiveIdx(0);
+      setScanNote(items[0]?.tasting_notes || '');
+    } catch {
+      setError(lang === 'zh' ? '網路連線異常，請稍後再試。' : 'Network error.');
+    } finally {
+      setScanning(false);
+    }
+  };
+
+  const handleSaveScannedItem = async () => {
+    const item = scanItems[activeIdx];
+    if (!item) return;
+    setSaving(true);
+    setError('');
+    try {
+      const uploadedPhotos: string[] = [];
+      const uploadedPaths: string[] = [];
+      if (frontImg) {
+        const up = await uploadWhiskyPhoto(userId, frontImg, 'front');
+        uploadedPhotos.push(up.url);
+        if (up.path) uploadedPaths.push(up.path);
+      }
+      if (backImg) {
+        const up = await uploadWhiskyPhoto(userId, backImg, 'back');
+        uploadedPhotos.push(up.url);
+        if (up.path) uploadedPaths.push(up.path);
+      }
+
+      await onSaveWhisky({
+        user_id: userId,
+        bottle_name: item.bottle_name,
+        bottle_en: item.bottle_en,
+        distillery: item.distillery,
+        distillery_en: item.distillery_en,
+        bottler: item.bottler || 'OB',
+        distillery_city: item.distillery_city,
+        distillery_lat: item.distillery_lat ?? null,
+        distillery_lng: item.distillery_lng ?? null,
+        country_code: item.country_code,
+        region: item.region,
+        whisky_type: item.whisky_type,
+        age_statement: item.age_statement,
+        cask_type: item.cask_type,
+        cask_number: item.cask_number,
+        abv: item.abv,
+        ppm: item.ppm ?? null,
+        style_tags: item.style_tags || [],
+        serving_style: item.serving_style,
+        food_pairing: item.food_pairing || [],
+        distillery_story: item.distillery_story,
+        fav: false,
+        flavor_scores: item.flavor_scores,
+        flavor_tags: item.flavor_tags || [],
+        flavor_tags_en: item.flavor_tags_en || [],
+        nose_notes: item.nose_notes,
+        palate_notes: item.palate_notes,
+        finish_notes: item.finish_notes,
+        note: scanNote.trim() || item.tasting_notes || '',
+        tasting_notes_en: item.tasting_notes_en,
+        dram_with: dramWith.trim() || undefined,
+        dram_place: dramPlace.trim() || undefined,
+        dram_quote: dramQuote.trim() || undefined,
+        photos: uploadedPhotos,
+        photo_paths: uploadedPaths,
+        drank_at: new Date(`${drankAt}T12:00:00Z`).toISOString(),
+        drank_location: drankLocation.trim() || undefined,
+        drank_lat: drankCoords.lat,
+        drank_lng: drankCoords.lng,
+        date_source: dateSource,
+        ai_raw_data: item as unknown as Record<string, unknown>,
+      });
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '儲存失敗');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleRunMenuScan = async () => {
+    if (!menuImg) return;
+    setError('');
+    setMenuLoading(true);
+    setRecommendations([]);
+    try {
+      const pool = existingWhiskies.filter((w) => w.fav);
+      const source = pool.length >= 2 ? pool : existingWhiskies;
+      const avg: WhiskyFlavorScores = { peat: 3, sherry: 3.5, oak: 3.5, floral: 3, spice: 3, body: 3.5 };
+      if (source.length) {
+        (Object.keys(avg) as Array<keyof WhiskyFlavorScores>).forEach((k) => {
+          avg[k] =
+            Math.round(
+              (source.reduce((acc, w) => acc + Number(w.flavor_scores?.[k] ?? 3), 0) / source.length) *
+                10
+            ) / 10;
+        });
+      }
+
+      const topRegions = Array.from(new Set(source.map((w) => w.region).filter(Boolean))).slice(0, 4);
+      const topCasks = Array.from(new Set(source.map((w) => w.cask_type).filter(Boolean))).slice(0, 4);
+      const loggedBottles = existingWhiskies.map((w) => w.bottle_en || w.bottle_name).slice(0, 60);
+
+      const res = await fetch('/api/scan-menu', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          image: { mimeType: menuImg.mimeType, data: menuImg.base64 },
+          tasteProfile: { scores: avg, topRegions, topCasks, loggedBottles },
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        setError(json.message || json.error || '酒單分析失敗');
+        return;
+      }
+      setRecommendations((json.recommendations || []) as BarMenuRecommendation[]);
+    } catch {
+      setError(lang === 'zh' ? '網路連線異常，請稍後再試。' : 'Network error.');
+    } finally {
+      setMenuLoading(false);
+    }
+  };
+
+  const handleSaveManual = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!mBottleName.trim()) {
+      setError(lang === 'zh' ? '請填寫酒名' : 'Bottle name is required');
+      return;
+    }
+    setSaving(true);
+    setError('');
+    try {
+      const uploadedPhotos: string[] = [];
+      const uploadedPaths: string[] = [];
+      if (frontImg) {
+        const up = await uploadWhiskyPhoto(userId, frontImg, 'manual');
+        uploadedPhotos.push(up.url);
+        if (up.path) uploadedPaths.push(up.path);
+      }
+
+      const ageVal = mAge.trim() ? Math.round(Number(mAge)) : null;
+      const abvVal = mAbv.trim() ? Number(mAbv) : null;
+      const ppmVal = mPpm.trim() ? Number(mPpm) : null;
+
+      await onSaveWhisky({
+        user_id: userId,
+        bottle_name: mBottleName.trim(),
+        bottle_en: mBottleEn.trim() || mBottleName.trim(),
+        distillery: mDistillery.trim() || 'Unknown Distillery',
+        bottler: mBottler.trim() || 'OB',
+        country_code: mCountry,
+        region: mRegion.trim() || 'Highland',
+        whisky_type: mType,
+        age_statement: ageVal !== null && Number.isFinite(ageVal) && ageVal > 0 ? ageVal : null,
+        cask_type: mCask.trim(),
+        abv: abvVal !== null && Number.isFinite(abvVal) ? abvVal : null,
+        ppm: ppmVal !== null && Number.isFinite(ppmVal) ? ppmVal : null,
+        style_tags: mStyleTags,
+        food_pairing: [],
+        fav: false,
+        flavor_scores: mScores,
+        flavor_tags: mFlavorTags,
+        nose_notes: mNose.trim() || undefined,
+        palate_notes: mPalate.trim() || undefined,
+        finish_notes: mFinish.trim() || undefined,
+        note: mNote.trim(),
+        dram_with: dramWith.trim() || undefined,
+        dram_place: dramPlace.trim() || undefined,
+        dram_quote: dramQuote.trim() || undefined,
+        photos: uploadedPhotos,
+        photo_paths: uploadedPaths,
+        drank_at: new Date(`${drankAt}T12:00:00Z`).toISOString(),
+        drank_location: drankLocation.trim() || undefined,
+        drank_lat: drankCoords.lat,
+        drank_lng: drankCoords.lng,
+        date_source: dateSource,
+      });
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '儲存失敗');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const activeScan = scanItems[activeIdx];
+  const selectedCountryMeta = getCountryMeta(mCountry);
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-ink/45 backdrop-blur-sm flex items-end sm:items-center justify-center sm:p-4"
+      onClick={onClose}
+    >
+      <div
+        className="w-full sm:max-w-2xl max-h-[92vh] bg-surface rounded-t-[28px] sm:rounded-[28px] border border-line shadow-2xl flex flex-col overflow-hidden"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Header + 3-mode Tabs */}
+        <div className="px-5 pt-4 pb-3 border-b border-line shrink-0 space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="font-serif text-lg font-bold text-ink">
+              {lang === 'zh' ? '記錄一杯威士忌' : 'Log a Dram'}
+            </h2>
+            <button
+              type="button"
+              onClick={onClose}
+              className="p-2 rounded-full bg-canvas border border-line text-ash hover:text-ink"
+              aria-label="Close"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-3 gap-1.5 p-1 rounded-2xl bg-tagBg">
+            <button
+              type="button"
+              onClick={() => {
+                setMode('bottle');
+                setError('');
+              }}
+              className={`py-2 px-2 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition ${
+                mode === 'bottle' ? 'bg-surface text-ink shadow-sm' : 'text-ash hover:text-ink'
+              }`}
+            >
+              <Camera className="w-3.5 h-3.5 text-amberBrand" />
+              {copy.scanBottle}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMode('menu');
+                setError('');
+              }}
+              className={`py-2 px-2 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition ${
+                mode === 'menu' ? 'bg-surface text-ink shadow-sm' : 'text-ash hover:text-ink'
+              }`}
+            >
+              <FileText className="w-3.5 h-3.5 text-amberBrand" />
+              {copy.scanMenu}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMode('manual');
+                setError('');
+              }}
+              className={`py-2 px-2 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition ${
+                mode === 'manual' ? 'bg-surface text-ink shadow-sm' : 'text-ash hover:text-ink'
+              }`}
+            >
+              <PenLine className="w-3.5 h-3.5 text-amberBrand" />
+              {copy.manualAdd}
+            </button>
+          </div>
+        </div>
+
+        {/* Scrollable Body */}
+        <div className="flex-1 overflow-y-auto px-5 py-5 space-y-4">
+          {error && (
+            <div className="rounded-2xl bg-copper/10 border border-copper/25 px-4 py-3 text-xs text-copper flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{error}</span>
+            </div>
+          )}
+
+          {/* MODE 1: BOTTLE SCAN */}
+          {mode === 'bottle' && (
+            <div className="space-y-4">
+              <div className="grid grid-cols-2 gap-3">
+                {/* Front Label */}
+                <div>
+                  <input
+                    ref={frontInputRef}
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (f) void handlePhotoUpload(f, 'front');
+                    }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => frontInputRef.current?.click()}
+                    className="w-full aspect-[4/3] rounded-2xl border-2 border-dashed border-line hover:border-amberBrand bg-canvas overflow-hidden flex flex-col items-center justify-center gap-1.5 transition"
+                  >
+                    {frontImg ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={frontImg.dataUrl}
+                        alt="Front label"
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <>
+                        <Upload className="w-5 h-5 text-amberBrand" />
+                        <span className="text-xs font-semibold text-ink">
+                          {lang === 'zh' ? '上傳酒標正面 / 整排品飲照' : 'Front Label / Flight'}
+                        </span>
+                        <span className="text-[10px] text-ash">
+                          {lang === 'zh' ? '自動讀取 EXIF 日期與地點' : 'Auto EXIF date & GPS'}
+                        </span>
+                      </>
+                    )}
+                  </button>
+                </div>
+
+                {/* Back Label (Optional) */}
+                <div>
+                  <input
+                    ref={backInputRef}
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (f) void handlePhotoUpload(f, 'back');
+                    }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => backInputRef.current?.click()}
+                    className="w-full aspect-[4/3] rounded-2xl border-2 border-dashed border-line hover:border-amberBrand bg-canvas overflow-hidden flex flex-col items-center justify-center gap-1.5 transition"
+                  >
+                    {backImg ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={backImg.dataUrl}
+                        alt="Back label"
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <>
+                        <Camera className="w-5 h-5 text-ash" />
+                        <span className="text-xs font-medium text-ink">
+                          {lang === 'zh' ? '背標 / 桶號特寫（選填）' : 'Back Label (Optional)'}
+                        </span>
+                        <span className="text-[10px] text-ash">
+                          {lang === 'zh' ? '補齊 ABV、桶號與酒廠資訊' : 'For cask #, ABV & details'}
+                        </span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              {(dateSource === 'exif' || drankLocation) && (
+                <div className="text-[11px] text-amberBrand bg-amberBrand/8 px-3 py-2 rounded-xl flex items-center gap-2">
+                  <MapPin className="w-3.5 h-3.5 shrink-0" />
+                  <span>
+                    {lang === 'zh' ? '已自動帶入照片資訊：' : 'Detected from photo: '}
+                    {drankAt}
+                    {drankLocation ? ` · ${drankLocation}` : ''}
+                  </span>
+                </div>
+              )}
+
+              <button
+                type="button"
+                onClick={handleRunBottleScan}
+                disabled={!frontImg || scanning}
+                className="w-full py-3 rounded-2xl bg-caskDeep text-[#F8EFE4] font-semibold text-sm inline-flex items-center justify-center gap-2 hover:opacity-95 transition disabled:opacity-50"
+              >
+                {scanning ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    {lang === 'zh' ? 'AI 正在解讀酒標與六維風味…' : 'Analyzing whisky label…'}
+                  </>
+                ) : (
+                  <>
+                    <Sparkles className="w-4 h-4 text-[#E6C7A3]" />
+                    {lang === 'zh' ? '開始 AI 瓶標辨識' : 'Identify Whisky with AI'}
+                  </>
+                )}
+              </button>
+
+              {/* AI Scan Result Preview */}
+              {activeScan && (
+                <div className="rounded-2xl bg-canvas border border-line p-4 space-y-4">
+                  {/* Flight switcher if multiple bottles detected */}
+                  {scanItems.length > 1 && (
+                    <div className="flex flex-wrap gap-1.5 pb-2 border-b border-line">
+                      {scanItems.map((it, idx) => (
+                        <button
+                          key={idx}
+                          type="button"
+                          onClick={() => {
+                            setActiveIdx(idx);
+                            setScanNote(it.tasting_notes || '');
+                          }}
+                          className={`text-xs px-3 py-1 rounded-full font-semibold transition ${
+                            idx === activeIdx
+                              ? 'bg-amberBrand text-white'
+                              : 'bg-surface border border-line text-ash hover:text-ink'
+                          }`}
+                        >
+                          {it.position_label ? `${it.position_label} · ` : `#${idx + 1} `}
+                          {it.bottle_name.slice(0, 14)}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="flex flex-col sm:flex-row items-center gap-4">
+                    <HexRadar scores={activeScan.flavor_scores} size={146} compact />
+                    <div className="flex-1 w-full space-y-1.5">
+                      <div className="text-[11px] text-amberBrand font-semibold">
+                        {activeScan.distillery} · {activeScan.region} ({activeScan.bottler})
+                      </div>
+                      <h3 className="font-serif text-lg font-bold text-ink">
+                        {activeScan.bottle_name}
+                      </h3>
+                      <p className="text-xs text-ash">{activeScan.bottle_en}</p>
+                      <div className="flex flex-wrap gap-1.5 pt-1">
+                        <span className="text-[11px] px-2 py-0.5 rounded-full bg-surface border border-line tabular">
+                          {activeScan.age_statement != null
+                            ? copy.yearsOld(activeScan.age_statement)
+                            : copy.nas}
+                        </span>
+                        {activeScan.abv != null && (
+                          <span className="text-[11px] px-2 py-0.5 rounded-full bg-surface border border-line tabular">
+                            {activeScan.abv}% ABV
+                          </span>
+                        )}
+                        {activeScan.ppm != null && (
+                          <span className="text-[11px] px-2 py-0.5 rounded-full bg-surface border border-line tabular">
+                            {activeScan.ppm} PPM
+                          </span>
+                        )}
+                        {activeScan.cask_type && (
+                          <span className="text-[11px] px-2 py-0.5 rounded-full bg-surface border border-line">
+                            {activeScan.cask_type}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Quick personal note & Dram Moment */}
+                  <div className="space-y-2.5 pt-2 border-t border-line">
+                    <textarea
+                      rows={2}
+                      value={scanNote}
+                      onChange={(e) => setScanNote(e.target.value)}
+                      placeholder={lang === 'zh' ? '加上你的第一口感受…' : 'Add your personal tasting note…'}
+                      className="w-full text-xs px-3 py-2 rounded-xl bg-surface border border-line text-ink"
+                    />
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <input
+                        value={dramWith}
+                        onChange={(e) => setDramWith(e.target.value)}
+                        placeholder={lang === 'zh' ? '那晚跟誰喝？' : 'Who did you drink with?'}
+                        className="text-xs px-3 py-2 rounded-xl bg-surface border border-line text-ink"
+                      />
+                      <input
+                        value={dramPlace}
+                        onChange={(e) => setDramPlace(e.target.value)}
+                        placeholder={lang === 'zh' ? '哪間酒吧 / 地點？' : 'Which bar / venue?'}
+                        className="text-xs px-3 py-2 rounded-xl bg-surface border border-line text-ink"
+                      />
+                    </div>
+                    <input
+                      value={dramQuote}
+                      onChange={(e) => setDramQuote(e.target.value)}
+                      placeholder={lang === 'zh' ? '記下一句當晚的話…' : 'A quote from that evening…'}
+                      className="w-full text-xs px-3 py-2 rounded-xl bg-surface border border-line text-ink"
+                    />
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={handleSaveScannedItem}
+                    disabled={saving}
+                    className="w-full py-3 rounded-2xl bg-amberBrand text-white font-semibold text-sm inline-flex items-center justify-center gap-2 hover:opacity-95 disabled:opacity-60"
+                  >
+                    <Check className="w-4 h-4" />
+                    {saving ? copy.saving : copy.save}
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* MODE 2: BAR MENU AI RECOMMENDATION */}
+          {mode === 'menu' && (
+            <div className="space-y-4">
+              <p className="text-xs text-ash leading-relaxed">
+                {lang === 'zh'
+                  ? '拍下威士忌酒吧酒單，AI 會根據你的個人六維風味偏好與已喝過清單，挑出最對味的 Top 推薦單杯。'
+                  : 'Snap a whisky bar menu. AI cross-references your 6-axis palate profile and past logs to recommend your best pours.'}
+              </p>
+
+              <input
+                ref={menuInputRef}
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) void handlePhotoUpload(f, 'menu');
+                }}
+              />
+              <button
+                type="button"
+                onClick={() => menuInputRef.current?.click()}
+                className="w-full h-44 rounded-2xl border-2 border-dashed border-line hover:border-amberBrand bg-canvas overflow-hidden flex flex-col items-center justify-center gap-2 transition"
+              >
+                {menuImg ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={menuImg.dataUrl} alt="Bar menu" className="w-full h-full object-cover" />
+                ) : (
+                  <>
+                    <FileText className="w-6 h-6 text-amberBrand" />
+                    <span className="text-xs font-semibold text-ink">
+                      {lang === 'zh' ? '拍攝或上傳酒吧酒單' : 'Upload Bar Whisky Menu'}
+                    </span>
+                  </>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={handleRunMenuScan}
+                disabled={!menuImg || menuLoading}
+                className="w-full py-3 rounded-2xl bg-caskDeep text-[#F8EFE4] font-semibold text-sm inline-flex items-center justify-center gap-2 disabled:opacity-50"
+              >
+                {menuLoading ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    {lang === 'zh' ? 'AI 侍酒師正在比對你的味蕾…' : 'Matching menu to your palate…'}
+                  </>
+                ) : (
+                  <>
+                    <Sparkles className="w-4 h-4 text-[#E6C7A3]" />
+                    {lang === 'zh' ? '幫我從酒單挑最對味的杯' : 'Recommend Best Drams'}
+                  </>
+                )}
+              </button>
+
+              {recommendations.length > 0 && (
+                <div className="space-y-2.5 pt-2">
+                  {recommendations.map((rec, i) => (
+                    <div
+                      key={`${rec.bottle_name}-${i}`}
+                      className="rounded-2xl bg-canvas border border-line p-4 space-y-1.5"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <div className="font-serif font-bold text-ink text-sm sm:text-base">
+                            {rec.bottle_name}
+                          </div>
+                          <div className="text-[11px] text-ash">
+                            {[rec.distillery, rec.region, rec.price].filter(Boolean).join(' · ')}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {rec.already_logged && (
+                            <span className="text-[10px] px-2 py-0.5 rounded-full bg-tagBg text-ink inline-flex items-center gap-0.5">
+                              <CheckCircle2 className="w-3 h-3 text-amberBrand" />
+                              {lang === 'zh' ? '已喝過' : 'Logged'}
+                            </span>
+                          )}
+                          <span className="text-xs font-bold tabular px-2.5 py-1 rounded-full bg-amberBrand text-white">
+                            {rec.match_score}%
+                          </span>
+                        </div>
+                      </div>
+                      <p className="text-xs text-ink/85 leading-relaxed">
+                        {lang === 'en' ? rec.reason_en : rec.reason_zh}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* MODE 3: MANUAL LOG */}
+          {mode === 'manual' && (
+            <form onSubmit={handleSaveManual} className="space-y-4">
+              {/* Optional photo */}
+              <div>
+                <input
+                  ref={frontInputRef}
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) void handlePhotoUpload(f, 'front');
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={() => frontInputRef.current?.click()}
+                  className="w-full h-32 rounded-2xl border-2 border-dashed border-line hover:border-amberBrand bg-canvas overflow-hidden flex items-center justify-center gap-2 text-xs text-ash transition"
+                >
+                  {frontImg ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={frontImg.dataUrl} alt="Bottle" className="w-full h-full object-cover" />
+                  ) : (
+                    <>
+                      <Camera className="w-4 h-4 text-amberBrand" />
+                      <span>{lang === 'zh' ? '加上一張酒標或酒杯照片（選填）' : 'Add photo (optional)'}</span>
+                    </>
+                  )}
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="text-xs text-ash block mb-1">
+                    {lang === 'zh' ? '酒名（中文 / 主名稱）*' : 'Bottle Name *'}
+                  </label>
+                  <input
+                    required
+                    value={mBottleName}
+                    onChange={(e) => setMBottleName(e.target.value)}
+                    placeholder={lang === 'zh' ? '如：拉加維林 16 年' : 'e.g. Lagavulin 16 Year Old'}
+                    className="w-full text-xs px-3 py-2.5 rounded-xl bg-canvas border border-line text-ink"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs text-ash block mb-1">
+                    {lang === 'zh' ? '英文酒名' : 'English Name'}
+                  </label>
+                  <input
+                    value={mBottleEn}
+                    onChange={(e) => setMBottleEn(e.target.value)}
+                    placeholder="Lagavulin 16 Year Old"
+                    className="w-full text-xs px-3 py-2.5 rounded-xl bg-canvas border border-line text-ink"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="text-xs text-ash block mb-1">
+                    {lang === 'zh' ? '蒸餾廠' : 'Distillery'}
+                  </label>
+                  <input
+                    value={mDistillery}
+                    onChange={(e) => setMDistillery(e.target.value)}
+                    placeholder="Lagavulin"
+                    className="w-full text-xs px-3 py-2.5 rounded-xl bg-canvas border border-line text-ink"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs text-ash block mb-1">
+                    {lang === 'zh' ? '裝瓶商 (OB/IB)' : 'Bottler'}
+                  </label>
+                  <input
+                    value={mBottler}
+                    onChange={(e) => setMBottler(e.target.value)}
+                    placeholder="OB / Signatory Vintage"
+                    className="w-full text-xs px-3 py-2.5 rounded-xl bg-canvas border border-line text-ink"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs text-ash block mb-1">
+                    {lang === 'zh' ? '威士忌類型' : 'Type'}
+                  </label>
+                  <select
+                    value={mType}
+                    onChange={(e) => setMType(e.target.value)}
+                    className="w-full text-xs px-3 py-2.5 rounded-xl bg-canvas border border-line text-ink"
+                  >
+                    {WHISKY_TYPES.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {formatWhiskyType(t.id, lang)}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div>
+                  <label className="text-xs text-ash block mb-1">
+                    {lang === 'zh' ? '產國' : 'Country'}
+                  </label>
+                  <select
+                    value={mCountry}
+                    onChange={(e) => {
+                      const code = e.target.value as CountryCode;
+                      setMCountry(code);
+                      const firstRegion = getCountryMeta(code).regions[0]?.id || '';
+                      setMRegion(firstRegion);
+                    }}
+                    className="w-full text-xs px-3 py-2.5 rounded-xl bg-canvas border border-line text-ink"
+                  >
+                    {WHISKY_COUNTRIES.map((c) => (
+                      <option key={c.code} value={c.code}>
+                        {c.flag} {lang === 'en' ? c.en : c.zh}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="text-xs text-ash block mb-1">
+                    {lang === 'zh' ? '產區' : 'Region'}
+                  </label>
+                  <select
+                    value={mRegion}
+                    onChange={(e) => setMRegion(e.target.value)}
+                    className="w-full text-xs px-3 py-2.5 rounded-xl bg-canvas border border-line text-ink"
+                  >
+                    {selectedCountryMeta.regions.map((r) => (
+                      <option key={r.id} value={r.id}>
+                        {lang === 'en' ? r.en : r.zh}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="text-xs text-ash block mb-1">
+                    {lang === 'zh' ? '年份（留空=NAS）' : 'Age (blank=NAS)'}
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={80}
+                    value={mAge}
+                    onChange={(e) => setMAge(e.target.value)}
+                    placeholder="16"
+                    className="w-full text-xs px-3 py-2.5 rounded-xl bg-canvas border border-line text-ink tabular"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs text-ash block mb-1">ABV (%)</label>
+                  <input
+                    type="number"
+                    step="0.1"
+                    value={mAbv}
+                    onChange={(e) => setMAbv(e.target.value)}
+                    placeholder="46.0"
+                    className="w-full text-xs px-3 py-2.5 rounded-xl bg-canvas border border-line text-ink tabular"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="sm:col-span-2">
+                  <label className="text-xs text-ash block mb-1">
+                    {lang === 'zh' ? '用桶熟成' : 'Cask Type'}
+                  </label>
+                  <input
+                    value={mCask}
+                    onChange={(e) => setMCask(e.target.value)}
+                    placeholder="Oloroso Sherry & Ex-Bourbon Cask"
+                    className="w-full text-xs px-3 py-2.5 rounded-xl bg-canvas border border-line text-ink"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs text-ash block mb-1">PPM</label>
+                  <input
+                    type="number"
+                    value={mPpm}
+                    onChange={(e) => setMPpm(e.target.value)}
+                    placeholder="35"
+                    className="w-full text-xs px-3 py-2.5 rounded-xl bg-canvas border border-line text-ink tabular"
+                  />
+                </div>
+              </div>
+
+              {/* Style tags */}
+              <div>
+                <label className="text-xs text-ash block mb-1.5">
+                  {lang === 'zh' ? '風格工藝標籤' : 'Style Tags'}
+                </label>
+                <div className="flex flex-wrap gap-1.5">
+                  {WHISKY_STYLE_TAGS.map((t) => {
+                    const active = mStyleTags.includes(t.id);
+                    return (
+                      <button
+                        key={t.id}
+                        type="button"
+                        onClick={() =>
+                          setMStyleTags((prev) =>
+                            active ? prev.filter((x) => x !== t.id) : [...prev, t.id]
+                          )
+                        }
+                        className={`text-[11px] px-2.5 py-1 rounded-full transition ${
+                          active
+                            ? 'bg-amberBrand text-white font-semibold'
+                            : 'bg-tagBg text-ash hover:text-ink'
+                        }`}
+                      >
+                        #{formatStyleTag(t.id, lang)}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <FlavorEditor
+                scores={mScores}
+                onChangeScores={setMScores}
+                tags={mFlavorTags}
+                onChangeTags={setMFlavorTags}
+              />
+
+              {/* Nose / Palate / Finish */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <input
+                  value={mNose}
+                  onChange={(e) => setMNose(e.target.value)}
+                  placeholder={`${copy.nose}…`}
+                  className="text-xs px-3 py-2 rounded-xl bg-canvas border border-line text-ink"
+                />
+                <input
+                  value={mPalate}
+                  onChange={(e) => setMPalate(e.target.value)}
+                  placeholder={`${copy.palate}…`}
+                  className="text-xs px-3 py-2 rounded-xl bg-canvas border border-line text-ink"
+                />
+                <input
+                  value={mFinish}
+                  onChange={(e) => setMFinish(e.target.value)}
+                  placeholder={`${copy.finish}…`}
+                  className="text-xs px-3 py-2 rounded-xl bg-canvas border border-line text-ink"
+                />
+              </div>
+
+              <textarea
+                rows={2}
+                value={mNote}
+                onChange={(e) => setMNote(e.target.value)}
+                placeholder={lang === 'zh' ? '一句總結心得…' : 'Your overall tasting impression…'}
+                className="w-full text-xs px-3 py-2.5 rounded-xl bg-canvas border border-line text-ink"
+              />
+
+              {/* Date + Dram Moment */}
+              <div className="rounded-2xl bg-caskDeep/5 border border-line p-4 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-ink">{copy.dramMoment}</span>
+                  <input
+                    type="date"
+                    value={drankAt}
+                    onChange={(e) => {
+                      setDrankAt(e.target.value);
+                      setDateSource('manual');
+                    }}
+                    className="text-[11px] px-2 py-1 rounded-lg bg-surface border border-line text-ink tabular"
+                  />
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <input
+                    value={dramWith}
+                    onChange={(e) => setDramWith(e.target.value)}
+                    placeholder={lang === 'zh' ? '與誰共飲' : 'With whom'}
+                    className="text-xs px-3 py-2 rounded-xl bg-surface border border-line text-ink"
+                  />
+                  <input
+                    value={dramPlace}
+                    onChange={(e) => setDramPlace(e.target.value)}
+                    placeholder={lang === 'zh' ? '酒吧 / 地點' : 'Bar / Venue'}
+                    className="text-xs px-3 py-2 rounded-xl bg-surface border border-line text-ink"
+                  />
+                </div>
+                <input
+                  value={dramQuote}
+                  onChange={(e) => setDramQuote(e.target.value)}
+                  placeholder={lang === 'zh' ? '當晚的一句話…' : 'Quote from that night…'}
+                  className="w-full text-xs px-3 py-2 rounded-xl bg-surface border border-line text-ink"
+                />
+              </div>
+
+              <button
+                type="submit"
+                disabled={saving}
+                className="w-full py-3 rounded-2xl bg-amberBrand text-white font-semibold text-sm inline-flex items-center justify-center gap-2 hover:opacity-95 disabled:opacity-60"
+              >
+                <Check className="w-4 h-4" />
+                {saving ? copy.saving : copy.save}
+              </button>
+            </form>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

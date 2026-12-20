@@ -1,0 +1,277 @@
+import { NextResponse } from 'next/server';
+import { createClient } from '@/lib/supabase/server';
+import { getAuthClaimsUser } from '@/lib/supabase/authClaims';
+import { assertSameOrigin } from '@/lib/security';
+import {
+  callGeminiWithFallback,
+  extractFirstJsonObject,
+  FAST_MODEL_POOL,
+} from '@/lib/geminiClient';
+import { normalizeCountryCode } from '@/lib/whiskyRegions';
+import { normalizeStyleTags } from '@/lib/whiskyTags';
+import type { WhiskyFlavorScores, WhiskyScanItem } from '@/types/whisky';
+
+export const maxDuration = 60;
+
+const ALLOWED_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif']);
+const MAX_BASE64_LENGTH = 8 * 1024 * 1024; // ~6MB binary
+
+function clampScore(v: unknown, fallback = 3.0): number {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.round(Math.min(5, Math.max(1, n)) * 10) / 10;
+}
+
+function parseNullableNumber(v: unknown): number | null {
+  if (v === null || v === undefined || v === '') return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+}
+
+function normalizeScanItem(raw: Record<string, unknown>): WhiskyScanItem {
+  const rawScores = (raw.flavor_scores && typeof raw.flavor_scores === 'object'
+    ? raw.flavor_scores
+    : {}) as Record<string, unknown>;
+
+  const flavor_scores: WhiskyFlavorScores = {
+    peat: clampScore(rawScores.peat, 2.0),
+    sherry: clampScore(rawScores.sherry, 3.0),
+    oak: clampScore(rawScores.oak, 3.5),
+    floral: clampScore(rawScores.floral, 3.0),
+    spice: clampScore(rawScores.spice, 3.0),
+    body: clampScore(rawScores.body, 3.5),
+  };
+
+  const ageRaw = parseNullableNumber(raw.age_statement);
+  const abvRaw = parseNullableNumber(raw.abv);
+  const ppmRaw = parseNullableNumber(raw.ppm);
+  const latRaw = parseNullableNumber(raw.distillery_lat);
+  const lngRaw = parseNullableNumber(raw.distillery_lng);
+
+  const bottleName = String(raw.bottle_name || raw.bottle_en || '未命名威士忌').trim();
+  const bottleEn = String(raw.bottle_en || bottleName).trim();
+  const caskType = String(raw.cask_type || '').trim();
+  const distilleryStory = String(raw.distillery_story || '').trim();
+
+  return {
+    bottle_name: bottleName,
+    bottle_en: bottleEn,
+    position_label: raw.position_label ? String(raw.position_label).trim() : undefined,
+    distillery: String(raw.distillery || '').trim() || 'Unknown Distillery',
+    distillery_en: raw.distillery_en ? String(raw.distillery_en).trim() : undefined,
+    bottler: String(raw.bottler || 'OB').trim() || 'OB',
+    distillery_city: raw.distillery_city ? String(raw.distillery_city).trim() : undefined,
+    distillery_lat: latRaw,
+    distillery_lng: lngRaw,
+    country_code: normalizeCountryCode(String(raw.country_code || '')),
+    region: String(raw.region || '').trim() || 'Highland',
+    whisky_type: String(raw.whisky_type || 'Single Malt').trim() || 'Single Malt',
+    age_statement: ageRaw !== null && ageRaw > 0 && ageRaw <= 90 ? Math.round(ageRaw) : null,
+    cask_type: caskType,
+    cask_number: raw.cask_number ? String(raw.cask_number).trim() : undefined,
+    abv: abvRaw !== null && abvRaw >= 20 && abvRaw <= 85 ? Math.round(abvRaw * 10) / 10 : null,
+    ppm: ppmRaw !== null && ppmRaw >= 0 && ppmRaw <= 400 ? Math.round(ppmRaw * 10) / 10 : null,
+    style_tags: normalizeStyleTags(raw.style_tags),
+    serving_style: raw.serving_style ? String(raw.serving_style).trim() : undefined,
+    food_pairing: Array.isArray(raw.food_pairing)
+      ? raw.food_pairing.map((s) => String(s).trim()).filter(Boolean).slice(0, 6)
+      : [],
+    distillery_story: distilleryStory || undefined,
+    flavor_scores,
+    flavor_tags: Array.isArray(raw.flavor_tags)
+      ? raw.flavor_tags.map((s) => String(s).trim()).filter(Boolean).slice(0, 6)
+      : [],
+    flavor_tags_en: Array.isArray(raw.flavor_tags_en)
+      ? raw.flavor_tags_en.map((s) => String(s).trim()).filter(Boolean).slice(0, 6)
+      : [],
+    nose_notes: raw.nose_notes ? String(raw.nose_notes).trim() : undefined,
+    palate_notes: raw.palate_notes ? String(raw.palate_notes).trim() : undefined,
+    finish_notes: raw.finish_notes ? String(raw.finish_notes).trim() : undefined,
+    tasting_notes: raw.tasting_notes ? String(raw.tasting_notes).trim() : undefined,
+    tasting_notes_en: raw.tasting_notes_en ? String(raw.tasting_notes_en).trim() : undefined,
+    needs_web_enrich: !caskType || abvRaw === null || !distilleryStory,
+  };
+}
+
+export async function POST(request: Request) {
+  const originError = assertSameOrigin(request);
+  if (originError) return originError;
+
+  const hasSupabaseEnv = Boolean(
+    process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
+  );
+  let userId: string | null = null;
+  let supabase: Awaited<ReturnType<typeof createClient>> | null = null;
+
+  if (hasSupabaseEnv) {
+    supabase = await createClient();
+    const user = await getAuthClaimsUser(supabase);
+    if (!user) {
+      return NextResponse.json({ error: 'UNAUTHORIZED' }, { status: 401 });
+    }
+    userId = user.id;
+  }
+
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  if (!apiKey) {
+    return NextResponse.json(
+      { error: 'GEMINI_API_KEY_MISSING', message: '尚未設定 GEMINI_API_KEY，無法執行 AI 瓶標辨識。' },
+      { status: 503 }
+    );
+  }
+
+  let body: { images?: Array<{ mimeType?: string; data?: string }> };
+  try {
+    body = await request.json();
+  } catch {
+    return NextResponse.json({ error: 'INVALID_JSON' }, { status: 400 });
+  }
+
+  const rawImages = Array.isArray(body.images) ? body.images.slice(0, 2) : [];
+  if (!rawImages.length) {
+    return NextResponse.json({ error: 'NO_IMAGES' }, { status: 400 });
+  }
+
+  const parts: Array<Record<string, unknown>> = [];
+  for (const img of rawImages) {
+    const mimeType = String(img?.mimeType || 'image/jpeg').toLowerCase();
+    const data = String(img?.data || '');
+    if (!ALLOWED_MIME_TYPES.has(mimeType)) {
+      return NextResponse.json({ error: 'UNSUPPORTED_MIME_TYPE' }, { status: 400 });
+    }
+    if (!data || data.length > MAX_BASE64_LENGTH) {
+      return NextResponse.json({ error: 'IMAGE_TOO_LARGE' }, { status: 413 });
+    }
+    parts.push({ inlineData: { mimeType, data } });
+  }
+
+  const prompt = `You are a master whisky sommelier and spirits archivist.
+Analyze the uploaded whisky bottle photo(s) (front label, optional back label, or a multi-bottle tasting flight of up to 5 bottles).
+Return ONLY valid JSON matching the schema.
+
+Rules:
+1. If there are multiple bottles in one photo (a tasting flight), list each bottle in order from left to right and fill position_label (e.g. "左 1", "中", "右 1").
+2. Provide accurate Traditional Chinese (繁體中文) bottle_name, distillery, tasting_notes, nose_notes, palate_notes, finish_notes, distillery_story, flavor_tags (4-6 vivid whisky terms like "煙燻泥煤", "烏梅雪莉", "海鹽太妃糖"), and food_pairing (2-3 pairings).
+3. Also provide authentic English bottle_en, distillery_en, flavor_tags_en, and tasting_notes_en.
+4. country_code MUST be one of: SCOTLAND, JAPAN, TAIWAN, USA, IRELAND, INDIA, CANADA, OTHER.
+5. For Scotland, region MUST be one of: Islay, Speyside, Highland, Campbeltown, Lowland, Islands.
+6. bottler: use "OB" for Official Bottling, or the Independent Bottler name (e.g. "Signatory Vintage", "Gordon & MacPhail", "SMWS").
+7. age_statement: integer years (e.g. 16), or null if NAS (No Age Statement).
+8. style_tags: pick matching canonical English tags from ["Cask Strength", "Single Cask", "Non-Chill Filtered", "Natural Colour", "Peated", "Sherry Bomb", "Independent Bottler", "Mizunara Oak", "Wine Cask", "Port Finish", "Floor Malting", "Small Batch"].
+9. flavor_scores: rate 1.0 to 5.0 (one decimal place) across all 6 axes:
+   - peat (煙燻泥煤)
+   - sherry (雪莉果乾)
+   - oak (橡木香草)
+   - floral (花果蜜甜)
+   - spice (辛香穀物)
+   - body (酒體厚度)`;
+
+  parts.push({ text: prompt });
+
+  const responseSchema = {
+    type: 'OBJECT',
+    properties: {
+      items: {
+        type: 'ARRAY',
+        items: {
+          type: 'OBJECT',
+          properties: {
+            bottle_name: { type: 'STRING' },
+            bottle_en: { type: 'STRING' },
+            position_label: { type: 'STRING', nullable: true },
+            distillery: { type: 'STRING' },
+            distillery_en: { type: 'STRING', nullable: true },
+            bottler: { type: 'STRING' },
+            distillery_city: { type: 'STRING', nullable: true },
+            distillery_lat: { type: 'NUMBER', nullable: true },
+            distillery_lng: { type: 'NUMBER', nullable: true },
+            country_code: { type: 'STRING' },
+            region: { type: 'STRING' },
+            whisky_type: { type: 'STRING' },
+            age_statement: { type: 'NUMBER', nullable: true },
+            cask_type: { type: 'STRING' },
+            cask_number: { type: 'STRING', nullable: true },
+            abv: { type: 'NUMBER', nullable: true },
+            ppm: { type: 'NUMBER', nullable: true },
+            style_tags: { type: 'ARRAY', items: { type: 'STRING' } },
+            serving_style: { type: 'STRING', nullable: true },
+            food_pairing: { type: 'ARRAY', items: { type: 'STRING' } },
+            distillery_story: { type: 'STRING', nullable: true },
+            flavor_scores: {
+              type: 'OBJECT',
+              properties: {
+                peat: { type: 'NUMBER' },
+                sherry: { type: 'NUMBER' },
+                oak: { type: 'NUMBER' },
+                floral: { type: 'NUMBER' },
+                spice: { type: 'NUMBER' },
+                body: { type: 'NUMBER' },
+              },
+              required: ['peat', 'sherry', 'oak', 'floral', 'spice', 'body'],
+            },
+            flavor_tags: { type: 'ARRAY', items: { type: 'STRING' } },
+            flavor_tags_en: { type: 'ARRAY', items: { type: 'STRING' } },
+            nose_notes: { type: 'STRING', nullable: true },
+            palate_notes: { type: 'STRING', nullable: true },
+            finish_notes: { type: 'STRING', nullable: true },
+            tasting_notes: { type: 'STRING', nullable: true },
+            tasting_notes_en: { type: 'STRING', nullable: true },
+          },
+          required: ['bottle_name', 'bottle_en', 'distillery', 'country_code', 'region', 'flavor_scores'],
+        },
+      },
+    },
+    required: ['items'],
+  };
+
+  const payload = {
+    contents: [{ role: 'user', parts }],
+    generationConfig: {
+      temperature: 0.2,
+      responseMimeType: 'application/json',
+      responseSchema,
+      thinkingConfig: { thinkingBudget: 0 },
+    },
+  };
+
+  const res = await callGeminiWithFallback(FAST_MODEL_POOL, apiKey, payload, {
+    perAttemptTimeoutMs: 22000,
+  });
+
+  if (!res.ok) {
+    return NextResponse.json(
+      { error: 'GEMINI_ERROR', message: res.json.error?.message || 'AI 辨識失敗，請稍後再試。' },
+      { status: res.status >= 400 ? res.status : 502 }
+    );
+  }
+
+  const rawText = res.json.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('') || '';
+  const parsed = extractFirstJsonObject(rawText);
+  const rawItems = Array.isArray(parsed?.items) ? (parsed.items as Record<string, unknown>[]) : [];
+
+  if (!rawItems.length) {
+    return NextResponse.json(
+      { error: 'UNRECOGNIZED_BOTTLE', message: '未能辨識出威士忌酒標，請調整光線或距離後重試。' },
+      { status: 422 }
+    );
+  }
+
+  const items = rawItems.slice(0, 5).map(normalizeScanItem);
+
+  if (supabase && userId) {
+    const usage = res.json.usageMetadata;
+    void supabase.from('ai_usage_logs').insert({
+      user_id: userId,
+      route: '/api/scan',
+      model: res.usedModel,
+      prompt_tokens: usage?.promptTokenCount ?? 0,
+      candidates_tokens: usage?.candidatesTokenCount ?? 0,
+      total_tokens: usage?.totalTokenCount ?? 0,
+    });
+  }
+
+  return NextResponse.json({
+    items,
+    model: res.usedModel,
+  });
+}
