@@ -152,6 +152,8 @@ export interface WhiskyBuddy {
 
 export interface WhiskyScanItem {
   bottle_name: string;
+  group_index?: number;
+  photo_indices?: number[];
   bottle_en: string;
   position_label?: string;
   distillery: string;

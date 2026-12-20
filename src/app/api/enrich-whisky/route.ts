@@ -9,6 +9,7 @@ import {
 } from '@/lib/geminiClient';
 import { normalizeCountryCode } from '@/lib/whiskyRegions';
 import { normalizeStyleTags } from '@/lib/whiskyTags';
+import { logWhiskyGeminiUsage, reserveWhiskyAiAttempt } from '@/lib/whiskyAiUsage';
 
 export const maxDuration = 60;
 
@@ -115,9 +116,26 @@ Return ONLY a valid JSON object (no markdown fences) with these keys:
     },
   };
 
+  if (supabase && userId) {
+    const reservation = await reserveWhiskyAiAttempt(supabase);
+    if (reservation.error) {
+      return NextResponse.json({ error: 'DAILY_QUOTA_UNAVAILABLE', message: '目前無法確認每日 AI 額度，為避免超額使用，請稍後再試。' }, { status: 503 });
+    }
+    if (!reservation.allowed) {
+      return NextResponse.json({
+        error: 'DAILY_AI_LIMIT_REACHED',
+        message: `已達今日內建 AI 使用上限（${reservation.limit} 次）。可改用外部 Gemini 救援，或於明日 UTC 00:00 後再試。`,
+        code: 'DAILY_AI_LIMIT_REACHED',
+        fallback: 'gemini-rescue',
+      }, { status: 429 });
+    }
+  }
+
   const res = await callGeminiWithFallback(SMART_MODEL_POOL, apiKey, payload, {
     perAttemptTimeoutMs: 8500,
   });
+
+  if (supabase && userId) await logWhiskyGeminiUsage(supabase, { userId, route: '/api/enrich-whisky', model: res.usedModel, response: res.json });
 
   if (!res.ok) {
     return NextResponse.json(
@@ -172,31 +190,18 @@ Return ONLY a valid JSON object (no markdown fences) with these keys:
 
   if (supabase && userId) {
     const db = supabase;
-    const uid = userId;
-    const usage = res.json.usageMetadata;
-    const usedModel = res.usedModel;
     after(async () => {
-      await Promise.all([
-        db.from('whisky_catalog_cache').upsert(
-          {
-            cache_key: cacheKey,
-            bottle_name: bottleName,
-            distillery: distillery || 'Unknown',
-            specs: enriched,
-            grounding_sources: groundingSources,
-            updated_at: new Date().toISOString(),
-          },
-          { onConflict: 'cache_key' }
-        ),
-        db.from('whisky_ai_usage_logs').insert({
-          user_id: uid,
-          route: '/api/enrich-whisky',
-          model: usedModel,
-          prompt_tokens: usage?.promptTokenCount ?? 0,
-          candidates_tokens: usage?.candidatesTokenCount ?? 0,
-          total_tokens: usage?.totalTokenCount ?? 0,
-        }),
-      ]);
+      await db.from('whisky_catalog_cache').upsert(
+        {
+          cache_key: cacheKey,
+          bottle_name: bottleName,
+          distillery: distillery || 'Unknown',
+          specs: enriched,
+          grounding_sources: groundingSources,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'cache_key' }
+      );
     });
   }
 
