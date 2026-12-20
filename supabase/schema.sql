@@ -239,3 +239,97 @@ create policy "whisky_ai_usage_insert_own"
   on public.whisky_ai_usage_logs for insert
   to authenticated
   with check ((select auth.uid()) = user_id);
+
+
+-- ============================================================================
+-- 5. Remote Cheers (遠端乾杯) MVP — Opt-in public sharing, clinks & comments
+-- ============================================================================
+
+alter table public.whiskies
+  add column if not exists is_public boolean not null default false,
+  add column if not exists allow_comments boolean not null default true,
+  add column if not exists public_nickname text not null default '',
+  add column if not exists public_city text not null default '',
+  add column if not exists public_blurb text not null default '',
+  add column if not exists approx_lat double precision,
+  add column if not exists approx_lng double precision;
+
+create index if not exists idx_whiskies_public_recent
+  on public.whiskies (created_at desc)
+  where is_public = true;
+
+create or replace function public.is_whisky_public(p_whisky_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1 from public.whiskies where id = p_whisky_id and is_public = true
+  );
+$$;
+
+create or replace function public.is_whisky_comments_enabled(p_whisky_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1 from public.whiskies
+    where id = p_whisky_id and is_public = true and allow_comments = true
+  );
+$$;
+
+create or replace function public.is_whisky_owner(p_whisky_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1 from public.whiskies
+    where id = p_whisky_id and user_id = (select auth.uid())
+  );
+$$;
+
+create table if not exists public.whisky_cheers (
+  id uuid primary key default gen_random_uuid(),
+  whisky_id uuid not null references public.whiskies(id) on delete cascade,
+  recipient_user_id uuid not null references auth.users(id) on delete cascade,
+  from_user_id uuid not null references auth.users(id) on delete cascade,
+  from_nickname text not null default '威士忌同好',
+  from_city text not null default '',
+  from_bottle_name text not null default '',
+  from_distillery text not null default '',
+  toast_tag text not null default '敬今晚 🥃',
+  distance_km integer check (distance_km is null or (distance_km >= 0 and distance_km <= 25000)),
+  created_at timestamptz not null default now(),
+  unique (whisky_id, from_user_id)
+);
+
+create index if not exists idx_whisky_cheers_whisky
+  on public.whisky_cheers (whisky_id, created_at desc);
+
+create index if not exists idx_whisky_cheers_recipient
+  on public.whisky_cheers (recipient_user_id, created_at desc);
+
+alter table public.whisky_cheers enable row level security;
+
+create table if not exists public.whisky_comments (
+  id uuid primary key default gen_random_uuid(),
+  whisky_id uuid not null references public.whiskies(id) on delete cascade,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  author_nickname text not null default '威士忌同好',
+  author_city text not null default '',
+  content text not null check (char_length(trim(content)) between 1 and 200),
+  created_at timestamptz not null default now()
+);
+
+create index if not exists idx_whisky_comments_whisky
+  on public.whisky_comments (whisky_id, created_at asc);
+
+alter table public.whisky_comments enable row level security;

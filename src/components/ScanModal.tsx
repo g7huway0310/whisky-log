@@ -20,6 +20,7 @@ import { WHISKY_STYLE_TAGS, WHISKY_TYPES, formatStyleTag, formatWhiskyType } fro
 import { compressWhiskyImage, type CompressedImage } from '@/lib/imageUtils';
 import { extractPhotoExif } from '@/lib/exifUtils';
 import { uploadWhiskyPhoto } from '@/lib/photoStorage';
+import { blurCoord, loadCheersProfile, saveCheersProfile } from '@/lib/cheersUtils';
 import { useLang } from '@/components/LangProvider';
 import { HexRadar } from '@/components/HexRadar';
 import { FlavorEditor } from '@/components/FlavorEditor';
@@ -33,6 +34,7 @@ import type {
 
 interface ScanModalProps {
   userId: string;
+  userEmail?: string;
   existingWhiskies: WhiskyRecord[];
   onClose: () => void;
   onSaveWhisky: (record: Omit<WhiskyRecord, 'id' | 'created_at'>) => Promise<void>;
@@ -51,6 +53,7 @@ const DEFAULT_SCORES: WhiskyFlavorScores = {
 
 export function ScanModal({
   userId,
+  userEmail,
   existingWhiskies,
   onClose,
   onSaveWhisky,
@@ -84,6 +87,14 @@ export function ScanModal({
   const [dramWith, setDramWith] = useState('');
   const [dramPlace, setDramPlace] = useState('');
   const [dramQuote, setDramQuote] = useState('');
+
+  // Opt-in Remote Cheers sharing controls (default OFF = private)
+  const initialCheersProfile = loadCheersProfile(userEmail);
+  const [sharePublic, setSharePublic] = useState(false);
+  const [allowComments, setAllowComments] = useState(true);
+  const [publicNickname, setPublicNickname] = useState(initialCheersProfile.nickname);
+  const [publicCity, setPublicCity] = useState(initialCheersProfile.city);
+  const [publicBlurb, setPublicBlurb] = useState('');
 
   // Menu Scan state
   const [menuImg, setMenuImg] = useState<CompressedImage | null>(null);
@@ -249,8 +260,29 @@ export function ScanModal({
         drank_lat: drankCoords.lat,
         drank_lng: drankCoords.lng,
         date_source: dateSource,
+        is_public: sharePublic,
+        allow_comments: allowComments,
+        public_nickname: sharePublic
+          ? publicNickname.trim() || (userEmail ? userEmail.split('@')[0] : '威士忌同好')
+          : '',
+        public_city: sharePublic ? publicCity.trim() || drankLocation.split(',')[0]?.trim() || '' : '',
+        public_blurb: sharePublic ? publicBlurb.trim() : '',
+        approx_lat: sharePublic
+          ? blurCoord(drankCoords.lat ?? initialCheersProfile.approxLat)
+          : null,
+        approx_lng: sharePublic
+          ? blurCoord(drankCoords.lng ?? initialCheersProfile.approxLng)
+          : null,
         ai_raw_data: item as unknown as Record<string, unknown>,
       });
+      if (sharePublic) {
+        saveCheersProfile({
+          nickname: publicNickname.trim() || initialCheersProfile.nickname,
+          city: publicCity.trim() || initialCheersProfile.city,
+          approxLat: blurCoord(drankCoords.lat ?? initialCheersProfile.approxLat),
+          approxLng: blurCoord(drankCoords.lng ?? initialCheersProfile.approxLng),
+        });
+      }
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : '儲存失敗');
@@ -356,7 +388,28 @@ export function ScanModal({
         drank_lat: drankCoords.lat,
         drank_lng: drankCoords.lng,
         date_source: dateSource,
+        is_public: sharePublic,
+        allow_comments: allowComments,
+        public_nickname: sharePublic
+          ? publicNickname.trim() || (userEmail ? userEmail.split('@')[0] : '威士忌同好')
+          : '',
+        public_city: sharePublic ? publicCity.trim() || drankLocation.split(',')[0]?.trim() || '' : '',
+        public_blurb: sharePublic ? publicBlurb.trim() : '',
+        approx_lat: sharePublic
+          ? blurCoord(drankCoords.lat ?? initialCheersProfile.approxLat)
+          : null,
+        approx_lng: sharePublic
+          ? blurCoord(drankCoords.lng ?? initialCheersProfile.approxLng)
+          : null,
       });
+      if (sharePublic) {
+        saveCheersProfile({
+          nickname: publicNickname.trim() || initialCheersProfile.nickname,
+          city: publicCity.trim() || initialCheersProfile.city,
+          approxLat: blurCoord(drankCoords.lat ?? initialCheersProfile.approxLat),
+          approxLng: blurCoord(drankCoords.lng ?? initialCheersProfile.approxLng),
+        });
+      }
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : '儲存失敗');
@@ -666,6 +719,90 @@ export function ScanModal({
                       placeholder={lang === 'zh' ? '記下一句當晚的話…' : 'A quote from that evening…'}
                       className="w-full text-xs px-3 py-2 rounded-xl bg-surface border border-line text-ink"
                     />
+                  </div>
+
+                  {/* Opt-in Remote Cheers Toggle */}
+                  <div className="rounded-2xl bg-amberBrand/6 border border-amberBrand/20 p-3.5 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <div className="text-xs font-semibold text-ink">
+                          🥃 {lang === 'zh' ? '開放遠端乾杯' : 'Open to Remote Cheers'}
+                        </div>
+                        <div className="text-[10px] text-ash">
+                          {lang === 'zh'
+                            ? '僅公開酒照、風味與模糊距離，私密筆記絕不公開'
+                            : 'Shares photo, radar & blurred distance only'}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setSharePublic((v) => !v)}
+                        className={`px-3 py-1 rounded-full text-xs font-semibold transition ${
+                          sharePublic
+                            ? 'bg-amberBrand text-white'
+                            : 'bg-surface border border-line text-ash'
+                        }`}
+                      >
+                        {sharePublic
+                          ? lang === 'zh'
+                            ? '已開放 ✓'
+                            : 'Public ✓'
+                          : lang === 'zh'
+                            ? '僅自己看'
+                            : 'Private'}
+                      </button>
+                    </div>
+
+                    {sharePublic && (
+                      <div className="space-y-2 pt-2 border-t border-amberBrand/15">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[11px] text-ink font-medium">
+                            💬 {lang === 'zh' ? '開放酒友留言（200 字內）' : 'Allow bar-stool notes'}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setAllowComments((v) => !v)}
+                            className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold transition ${
+                              allowComments
+                                ? 'bg-caskDeep text-[#F8EFE4]'
+                                : 'bg-surface border border-line text-ash'
+                            }`}
+                          >
+                            {allowComments
+                              ? lang === 'zh'
+                                ? '開放留言'
+                                : 'On'
+                              : lang === 'zh'
+                                ? '僅無聲乾杯'
+                                : 'Off'}
+                          </button>
+                        </div>
+                        <div className="grid grid-cols-2 gap-2">
+                          <input
+                            value={publicNickname}
+                            onChange={(e) => setPublicNickname(e.target.value)}
+                            placeholder={lang === 'zh' ? '公開暱稱（如：李國瑋）' : 'Public nickname'}
+                            className="text-xs px-3 py-1.5 rounded-xl bg-surface border border-line text-ink"
+                          />
+                          <input
+                            value={publicCity}
+                            onChange={(e) => setPublicCity(e.target.value)}
+                            placeholder={lang === 'zh' ? '城市（如：台北）' : 'City'}
+                            className="text-xs px-3 py-1.5 rounded-xl bg-surface border border-line text-ink"
+                          />
+                        </div>
+                        <input
+                          value={publicBlurb}
+                          onChange={(e) => setPublicBlurb(e.target.value.slice(0, 140))}
+                          placeholder={
+                            lang === 'zh'
+                              ? '對今晚酒友說一句話（選填，如：加班完來一杯乾杯！）'
+                              : 'A quick toast to fellow drinkers (optional)…'
+                          }
+                          className="w-full text-xs px-3 py-1.5 rounded-xl bg-surface border border-line text-ink"
+                        />
+                      </div>
+                    )}
                   </div>
 
                   <button
@@ -1065,6 +1202,90 @@ export function ScanModal({
                   placeholder={lang === 'zh' ? '當晚的一句話…' : 'Quote from that night…'}
                   className="w-full text-xs px-3 py-2 rounded-xl bg-surface border border-line text-ink"
                 />
+              </div>
+
+              {/* Opt-in Remote Cheers Toggle (Manual) */}
+              <div className="rounded-2xl bg-amberBrand/6 border border-amberBrand/20 p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <div className="text-xs font-semibold text-ink">
+                      🥃 {lang === 'zh' ? '開放遠端乾杯' : 'Open to Remote Cheers'}
+                    </div>
+                    <div className="text-[10px] text-ash">
+                      {lang === 'zh'
+                        ? '僅公開酒照、風味與模糊距離，私密筆記絕不公開'
+                        : 'Shares photo, radar & blurred distance only'}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setSharePublic((v) => !v)}
+                    className={`px-3 py-1 rounded-full text-xs font-semibold transition ${
+                      sharePublic
+                        ? 'bg-amberBrand text-white'
+                        : 'bg-surface border border-line text-ash'
+                    }`}
+                  >
+                    {sharePublic
+                      ? lang === 'zh'
+                        ? '已開放 ✓'
+                        : 'Public ✓'
+                      : lang === 'zh'
+                        ? '僅自己看'
+                        : 'Private'}
+                  </button>
+                </div>
+
+                {sharePublic && (
+                  <div className="space-y-2 pt-2 border-t border-amberBrand/15">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] text-ink font-medium">
+                        💬 {lang === 'zh' ? '開放酒友留言（200 字內）' : 'Allow bar-stool notes'}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setAllowComments((v) => !v)}
+                        className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold transition ${
+                          allowComments
+                            ? 'bg-caskDeep text-[#F8EFE4]'
+                            : 'bg-surface border border-line text-ash'
+                        }`}
+                      >
+                        {allowComments
+                          ? lang === 'zh'
+                            ? '開放留言'
+                            : 'On'
+                          : lang === 'zh'
+                            ? '僅無聲乾杯'
+                            : 'Off'}
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <input
+                        value={publicNickname}
+                        onChange={(e) => setPublicNickname(e.target.value)}
+                        placeholder={lang === 'zh' ? '公開暱稱（如：李國瑋）' : 'Public nickname'}
+                        className="text-xs px-3 py-1.5 rounded-xl bg-surface border border-line text-ink"
+                      />
+                      <input
+                        value={publicCity}
+                        onChange={(e) => setPublicCity(e.target.value)}
+                        placeholder={lang === 'zh' ? '城市（如：台北）' : 'City'}
+                        className="text-xs px-3 py-1.5 rounded-xl bg-surface border border-line text-ink"
+                      />
+                    </div>
+                    <input
+                      value={publicBlurb}
+                      onChange={(e) => setPublicBlurb(e.target.value.slice(0, 140))}
+                      placeholder={
+                        lang === 'zh'
+                          ? '對今晚酒友說一句話（選填）'
+                          : 'A quick toast to fellow drinkers (optional)…'
+                      }
+                      className="w-full text-xs px-3 py-1.5 rounded-xl bg-surface border border-line text-ink"
+                    />
+                  </div>
+                )}
               </div>
 
               <button

@@ -12,9 +12,11 @@ import {
   LogOut,
   X,
   RotateCcw,
+  Sparkles,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { deleteWhiskyPhotos } from '@/lib/photoStorage';
+import { formatDistanceLabel } from '@/lib/cheersUtils';
 import { UI_COPY } from '@/lib/i18n';
 import { WHISKY_COUNTRIES } from '@/lib/whiskyRegions';
 import { formatStyleTag, isHighballWhisky } from '@/lib/whiskyTags';
@@ -23,7 +25,7 @@ import { BrandLogo } from '@/components/BrandLogo';
 import { useLang } from '@/components/LangProvider';
 import { TasteProfileCard } from '@/components/TasteProfileCard';
 import { WhiskyCard } from '@/components/WhiskyCard';
-import type { CountryCode, WhiskyRecord } from '@/types/whisky';
+import type { CountryCode, WhiskyCheer, WhiskyRecord } from '@/types/whisky';
 
 // Dynamic code-splitting: keep Scotland SVG paths, exifr, Canvas share card & modals out of initial `/` JS bundle
 const TimelineView = dynamic(
@@ -58,6 +60,17 @@ const ScanModal = dynamic(
   { ssr: false }
 );
 
+const RemoteCheersView = dynamic(
+  () => import('@/components/RemoteCheersView').then((m) => m.RemoteCheersView),
+  {
+    loading: () => (
+      <div className="rounded-[24px] bg-surface border border-line p-10 text-center text-xs text-ash animate-pulse">
+        Opening Remote Cheers…
+      </div>
+    ),
+  }
+);
+
 interface WhiskyLibraryAppProps {
   mode: 'cloud' | 'demo';
   userId: string;
@@ -65,7 +78,7 @@ interface WhiskyLibraryAppProps {
   initialWhiskies: WhiskyRecord[];
 }
 
-type ActiveTab = 'library' | 'timeline' | 'atlas';
+type ActiveTab = 'library' | 'timeline' | 'atlas' | 'cheers';
 
 const DEMO_STORAGE_KEY = 'whiskylog_demo_records_v1';
 
@@ -88,6 +101,30 @@ export function WhiskyLibraryApp({
   const [styleTagFilter, setStyleTagFilter] = useState<string | null>(null);
   const [selectedWhisky, setSelectedWhisky] = useState<WhiskyRecord | null>(null);
   const [showScanModal, setShowScanModal] = useState(false);
+  const [latestIncomingCheer, setLatestIncomingCheer] = useState<WhiskyCheer | null>(null);
+  const [incomingCheersCount, setIncomingCheersCount] = useState(0);
+
+  // Non-blocking background check for recent incoming remote cheers
+  useEffect(() => {
+    if (mode !== 'cloud') return;
+    let active = true;
+    const supabase = createClient();
+    void supabase
+      .from('whisky_cheers')
+      .select('*')
+      .eq('recipient_user_id', userId)
+      .neq('from_user_id', userId)
+      .order('created_at', { ascending: false })
+      .limit(10)
+      .then(({ data }) => {
+        if (!active || !Array.isArray(data)) return;
+        setIncomingCheersCount(data.length);
+        if (data[0]) setLatestIncomingCheer(data[0] as WhiskyCheer);
+      });
+    return () => {
+      active = false;
+    };
+  }, [mode, userId]);
 
   // Hydrate persisted demo edits from localStorage when in demo mode
   useEffect(() => {
@@ -283,6 +320,9 @@ export function WhiskyLibraryApp({
   const preloadScan = () => {
     void import('@/components/ScanModal');
   };
+  const preloadCheers = () => {
+    void import('@/components/RemoteCheersView');
+  };
 
   return (
     <div className="min-h-screen bg-canvas pb-28">
@@ -335,6 +375,24 @@ export function WhiskyLibraryApp({
           <div className="rounded-2xl bg-amberBrand/10 border border-amberBrand/25 px-4 py-2.5 text-xs text-caskDeep flex items-center justify-between gap-2">
             <span>🥃 {copy.demoBanner}</span>
           </div>
+        )}
+
+        {/* Incoming Remote Cheers Toast Banner */}
+        {activeTab === 'library' && latestIncomingCheer && (
+          <button
+            type="button"
+            onClick={() => setActiveTab('cheers')}
+            className="w-full text-left rounded-2xl bg-caskDeep text-[#F8EFE4] px-4 py-3 text-xs flex items-center justify-between gap-3 hover:opacity-95 transition shadow-sm"
+          >
+            <span className="truncate">
+              🥃 <strong className="text-[#F5D0A9]">{latestIncomingCheer.from_nickname}</strong>{' '}
+              {formatDistanceLabel(latestIncomingCheer.distance_km, latestIncomingCheer.from_city, lang)}{' '}
+              {lang === 'zh' ? '向你遠端乾杯了！' : 'clinked glasses with you!'}
+            </span>
+            <span className="text-[11px] text-[#E6C7A3] font-semibold shrink-0">
+              {lang === 'zh' ? '查看 →' : 'View →'}
+            </span>
+          </button>
         )}
 
         {/* TAB 1: LIBRARY */}
@@ -525,33 +583,44 @@ export function WhiskyLibraryApp({
         {activeTab === 'atlas' && (
           <WhiskyAtlasMap whiskies={whiskies} onSelect={setSelectedWhisky} />
         )}
+
+        {/* TAB 4: REMOTE CHEERS */}
+        {activeTab === 'cheers' && (
+          <RemoteCheersView
+            mode={mode}
+            userId={userId}
+            userEmail={userEmail}
+            myWhiskies={whiskies}
+            onIncomingCheersCount={setIncomingCheersCount}
+          />
+        )}
       </main>
 
       {/* Bottom Floating Navigation Pill + Floating Camera FAB */}
       <div className="fixed bottom-5 inset-x-0 z-40 pointer-events-none px-4">
-        <div className="max-w-md mx-auto flex items-center justify-center gap-3 pointer-events-auto">
+        <div className="max-w-lg mx-auto flex items-center justify-center gap-2.5 pointer-events-auto">
           <nav
             aria-label="Primary navigation"
-            className="flex items-center gap-1 p-1.5 rounded-full bg-surface/95 backdrop-blur-md border border-line shadow-[0_8px_30px_rgba(44,26,14,0.12)]"
+            className="flex items-center gap-0.5 sm:gap-1 p-1.5 rounded-full bg-surface/95 backdrop-blur-md border border-line shadow-[0_8px_30px_rgba(44,26,14,0.12)]"
           >
             <button
               type="button"
               onClick={() => setActiveTab('library')}
-              className={`px-4 py-2 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 transition ${
+              className={`px-3 sm:px-3.5 py-2 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 transition ${
                 activeTab === 'library'
                   ? 'bg-caskDeep text-[#F8EFE4]'
                   : 'text-ash hover:text-ink'
               }`}
             >
               <BookMarked className="w-3.5 h-3.5" />
-              {copy.tabLibrary}
+              <span>{lang === 'zh' ? '圖鑑' : 'Library'}</span>
             </button>
             <button
               type="button"
               onMouseEnter={preloadTimeline}
               onFocus={preloadTimeline}
               onClick={() => setActiveTab('timeline')}
-              className={`px-4 py-2 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 transition ${
+              className={`px-3 sm:px-3.5 py-2 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 transition ${
                 activeTab === 'timeline'
                   ? 'bg-caskDeep text-[#F8EFE4]'
                   : 'text-ash hover:text-ink'
@@ -565,14 +634,31 @@ export function WhiskyLibraryApp({
               onMouseEnter={preloadAtlas}
               onFocus={preloadAtlas}
               onClick={() => setActiveTab('atlas')}
-              className={`px-4 py-2 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 transition ${
+              className={`px-3 sm:px-3.5 py-2 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 transition ${
                 activeTab === 'atlas'
                   ? 'bg-caskDeep text-[#F8EFE4]'
                   : 'text-ash hover:text-ink'
               }`}
             >
               <Compass className="w-3.5 h-3.5" />
-              {copy.tabAtlas}
+              {lang === 'zh' ? '地圖' : 'Atlas'}
+            </button>
+            <button
+              type="button"
+              onMouseEnter={preloadCheers}
+              onFocus={preloadCheers}
+              onClick={() => setActiveTab('cheers')}
+              className={`relative px-3 sm:px-3.5 py-2 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 transition ${
+                activeTab === 'cheers'
+                  ? 'bg-caskDeep text-[#F8EFE4]'
+                  : 'text-ash hover:text-ink'
+              }`}
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              {lang === 'zh' ? '乾杯' : 'Cheers'}
+              {incomingCheersCount > 0 && activeTab !== 'cheers' && (
+                <span className="w-2 h-2 rounded-full bg-copper absolute top-1.5 right-1.5" />
+              )}
             </button>
           </nav>
 
@@ -604,6 +690,7 @@ export function WhiskyLibraryApp({
       {showScanModal && (
         <ScanModal
           userId={userId}
+          userEmail={userEmail}
           existingWhiskies={whiskies}
           onClose={() => setShowScanModal(false)}
           onSaveWhisky={handleSaveNewWhisky}

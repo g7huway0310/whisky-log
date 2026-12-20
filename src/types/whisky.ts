@@ -64,9 +64,79 @@ export interface WhiskyRecord {
   drank_lat?: number | null;
   drank_lng?: number | null;
   date_source?: 'exif' | 'manual';
+  is_public?: boolean;
+  allow_comments?: boolean;
+  public_nickname?: string;
+  public_city?: string;
+  public_blurb?: string;
+  approx_lat?: number | null;
+  approx_lng?: number | null;
   ai_raw_data?: Record<string, unknown> | null;
   created_at: string;
   updated_at?: string;
+}
+
+export interface PublicWhiskyFeedItem {
+  id: string;
+  user_id: string;
+  bottle_name: string;
+  bottle_en: string;
+  distillery: string;
+  distillery_en?: string;
+  bottler: string;
+  country_code: CountryCode;
+  region: string;
+  whisky_type: string;
+  age_statement: number | null;
+  cask_type: string;
+  abv: number | null;
+  ppm?: number | null;
+  style_tags: string[];
+  flavor_scores: WhiskyFlavorScores;
+  flavor_tags: string[];
+  flavor_tags_en?: string[];
+  photos: string[];
+  drank_at: string;
+  created_at: string;
+  allow_comments: boolean;
+  public_nickname: string;
+  public_city: string;
+  public_blurb: string;
+  approx_lat?: number | null;
+  approx_lng?: number | null;
+  cheers_count: number;
+  comments_count: number;
+}
+
+export interface WhiskyCheer {
+  id: string;
+  whisky_id: string;
+  recipient_user_id: string;
+  from_user_id: string;
+  from_nickname: string;
+  from_city: string;
+  from_bottle_name: string;
+  from_distillery: string;
+  toast_tag: string;
+  distance_km: number | null;
+  created_at: string;
+}
+
+export interface WhiskyComment {
+  id: string;
+  whisky_id: string;
+  user_id: string;
+  author_nickname: string;
+  author_city: string;
+  content: string;
+  created_at: string;
+}
+
+export interface CheersProfile {
+  nickname: string;
+  city: string;
+  approxLat: number | null;
+  approxLng: number | null;
 }
 
 export interface WhiskyScanItem {

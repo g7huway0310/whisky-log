@@ -24,6 +24,7 @@ import {
   getHighballRecipe,
   isHighballWhisky,
 } from '@/lib/whiskyTags';
+import { blurCoord, loadCheersProfile, saveCheersProfile } from '@/lib/cheersUtils';
 import { useLang } from '@/components/LangProvider';
 import { HexRadar } from '@/components/HexRadar';
 import { FlavorEditor } from '@/components/FlavorEditor';
@@ -68,6 +69,51 @@ export function WhiskyDetailModal({
   const [caskType, setCaskType] = useState(whisky.cask_type || '');
   const [abvStr, setAbvStr] = useState(whisky.abv != null ? String(whisky.abv) : '');
   const [ppmStr, setPpmStr] = useState(whisky.ppm != null ? String(whisky.ppm) : '');
+
+  // Remote Cheers opt-in state for this bottle
+  const [showCheersSettings, setShowCheersSettings] = useState(false);
+  const storedProfile = loadCheersProfile();
+  const [isPublic, setIsPublic] = useState(Boolean(whisky.is_public));
+  const [allowComments, setAllowComments] = useState(whisky.allow_comments !== false);
+  const [publicNickname, setPublicNickname] = useState(
+    whisky.public_nickname || storedProfile.nickname || ''
+  );
+  const [publicCity, setPublicCity] = useState(whisky.public_city || storedProfile.city || '');
+  const [publicBlurb, setPublicBlurb] = useState(whisky.public_blurb || '');
+  const [savingCheers, setSavingCheers] = useState(false);
+
+  const handleSaveCheersSettings = async (nextPublic: boolean, nextAllowComments: boolean) => {
+    setSavingCheers(true);
+    try {
+      const nick = publicNickname.trim() || '威士忌同好';
+      const city = publicCity.trim();
+      const approxLat = nextPublic
+        ? blurCoord(whisky.approx_lat ?? whisky.drank_lat ?? storedProfile.approxLat)
+        : null;
+      const approxLng = nextPublic
+        ? blurCoord(whisky.approx_lng ?? whisky.drank_lng ?? storedProfile.approxLng)
+        : null;
+
+      await onUpdate({
+        ...whisky,
+        is_public: nextPublic,
+        allow_comments: nextAllowComments,
+        public_nickname: nextPublic ? nick : whisky.public_nickname || '',
+        public_city: nextPublic ? city : whisky.public_city || '',
+        public_blurb: nextPublic ? publicBlurb.trim() : whisky.public_blurb || '',
+        approx_lat: approxLat,
+        approx_lng: approxLng,
+        updated_at: new Date().toISOString(),
+      });
+      setIsPublic(nextPublic);
+      setAllowComments(nextAllowComments);
+      if (nextPublic) {
+        saveCheersProfile({ nickname: nick, city, approxLat, approxLng });
+      }
+    } finally {
+      setSavingCheers(false);
+    }
+  };
 
   const primaryTitle = lang === 'en' && whisky.bottle_en ? whisky.bottle_en : whisky.bottle_name;
   const secondaryTitle = lang === 'en' ? whisky.bottle_name : whisky.bottle_en;
@@ -276,6 +322,17 @@ export function WhiskyDetailModal({
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
+                onClick={() => setShowCheersSettings((v) => !v)}
+                className={`text-xs px-3 py-1.5 rounded-full font-medium inline-flex items-center gap-1 transition border ${
+                  isPublic
+                    ? 'bg-amberBrand text-white border-amberBrand'
+                    : 'bg-canvas text-ash border-line hover:text-ink'
+                }`}
+              >
+                🥃 {lang === 'zh' ? (isPublic ? '已開放遠端乾杯 ✓' : '開放遠端乾杯') : isPublic ? 'Remote Cheers ✓' : 'Remote Cheers'}
+              </button>
+              <button
+                type="button"
                 onClick={handleToggleHighball}
                 className={`text-xs px-3 py-1.5 rounded-full font-medium inline-flex items-center gap-1 transition border ${
                   highballReady
@@ -317,6 +374,109 @@ export function WhiskyDetailModal({
           {enrichMsg && (
             <div className="text-xs px-3.5 py-2 rounded-xl bg-amberBrand/10 text-amberBrand font-medium">
               {enrichMsg}
+            </div>
+          )}
+
+          {/* Remote Cheers Visibility & Comments Panel */}
+          {showCheersSettings && (
+            <div className="rounded-2xl bg-amberBrand/6 border border-amberBrand/25 p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <div className="text-xs font-bold text-ink">
+                    🥃 {lang === 'zh' ? '遠端乾杯隱私與留言設定' : 'Remote Cheers Privacy & Notes'}
+                  </div>
+                  <p className="text-[11px] text-ash mt-0.5">
+                    {lang === 'zh'
+                      ? '只會公開酒照、風味與模糊距離；私人筆記、共飲夥伴與精準座標絕不公開。'
+                      : 'Only shares bottle photo, flavor radar & blurred distance. Private notes never leave your cabinet.'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={savingCheers}
+                  onClick={() => void handleSaveCheersSettings(!isPublic, allowComments)}
+                  className={`px-3 py-1.5 rounded-full text-xs font-semibold shrink-0 transition ${
+                    isPublic
+                      ? 'bg-amberBrand text-white'
+                      : 'bg-surface border border-line text-ink hover:border-amberBrand'
+                  }`}
+                >
+                  {isPublic
+                    ? lang === 'zh'
+                      ? '開放中（點此收回）'
+                      : 'Public (Hide)'
+                    : lang === 'zh'
+                      ? '開啟遠端乾杯'
+                      : 'Enable'}
+                </button>
+              </div>
+
+              <div className="space-y-2.5 pt-2 border-t border-amberBrand/15">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-medium text-ink">
+                    💬 {lang === 'zh' ? '允許酒友在此杯留言（200 字內）' : 'Allow bar-stool notes'}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={savingCheers}
+                    onClick={() => {
+                      const next = !allowComments;
+                      setAllowComments(next);
+                      if (isPublic) void handleSaveCheersSettings(true, next);
+                    }}
+                    className={`px-3 py-1 rounded-full text-[11px] font-semibold transition ${
+                      allowComments
+                        ? 'bg-caskDeep text-[#F8EFE4]'
+                        : 'bg-surface border border-line text-ash'
+                    }`}
+                  >
+                    {allowComments
+                      ? lang === 'zh'
+                        ? '開放留言'
+                        : 'Allowed'
+                      : lang === 'zh'
+                        ? '僅無聲乾杯'
+                        : 'Silent Only'}
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <input
+                    value={publicNickname}
+                    onChange={(e) => setPublicNickname(e.target.value)}
+                    placeholder={lang === 'zh' ? '公開暱稱（如：李國瑋）' : 'Nickname'}
+                    className="text-xs px-3 py-2 rounded-xl bg-surface border border-line text-ink"
+                  />
+                  <input
+                    value={publicCity}
+                    onChange={(e) => setPublicCity(e.target.value)}
+                    placeholder={lang === 'zh' ? '所在城市（如：台北）' : 'City'}
+                    className="text-xs px-3 py-2 rounded-xl bg-surface border border-line text-ink"
+                  />
+                </div>
+                <input
+                  value={publicBlurb}
+                  onChange={(e) => setPublicBlurb(e.target.value.slice(0, 140))}
+                  placeholder={lang === 'zh' ? '想對今晚舉杯的酒友說一句話（選填）…' : 'A toast for fellow drinkers…'}
+                  className="w-full text-xs px-3 py-2 rounded-xl bg-surface border border-line text-ink"
+                />
+
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    disabled={savingCheers}
+                    onClick={() => void handleSaveCheersSettings(true, allowComments)}
+                    className="px-3.5 py-1.5 rounded-xl bg-caskDeep text-[#F8EFE4] text-xs font-semibold inline-flex items-center gap-1 disabled:opacity-50"
+                  >
+                    <Check className="w-3.5 h-3.5" />
+                    {savingCheers
+                      ? copy.saving
+                      : lang === 'zh'
+                        ? '儲存並開放遠端乾杯'
+                        : 'Save & Share'}
+                  </button>
+                </div>
+              </div>
             </div>
           )}
 
