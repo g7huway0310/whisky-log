@@ -116,7 +116,7 @@ Return ONLY a valid JSON object (no markdown fences) with these keys:
   };
 
   const res = await callGeminiWithFallback(SMART_MODEL_POOL, apiKey, payload, {
-    perAttemptTimeoutMs: 25000,
+    perAttemptTimeoutMs: 8500,
   });
 
   if (!res.ok) {
