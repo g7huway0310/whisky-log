@@ -146,21 +146,21 @@ export async function POST(request: Request) {
   }
 
   const prompt = `You are a master whisky sommelier and spirits archivist.
-Analyze the uploaded whisky bottle photo(s) (front label, optional back label, or a multi-bottle tasting flight of up to 5 bottles).
+Analyze the uploaded whisky photos: image 1 is the primary/front label or flight photo; image 2, when present, is the back label or supplemental detail of the SAME bottle(s), not another bottle.
 Return ONLY valid JSON matching the schema.
 
 Rules:
 1. Detect up to 5 clearly visible foreground bottles in the primary image only. Sort multiple bottles left-to-right and fill position_label. Never create a duplicate item merely because the same bottle appears in the back-label image.
 2. Use the back-label image only to supplement the corresponding bottle's ABV, bottling/importer text, cask/batch number, volume, age and legal details. Do not mix text between different bottles.
 3. Transcribe label facts faithfully. Do NOT invent age, ABV, cask type/number, bottler, distillery, country or region when unsupported. Use null for unknown numeric values and an empty string or "Unknown" for unknown text.
-2. Provide accurate Traditional Chinese (繁體中文) bottle_name, distillery, tasting_notes, nose_notes, palate_notes, finish_notes, distillery_story, flavor_tags (4-6 vivid whisky terms like "煙燻泥煤", "烏梅雪莉", "海鹽太妃糖"), and food_pairing (2-3 pairings).
-3. Also provide authentic English bottle_en, distillery_en, flavor_tags_en, and tasting_notes_en.
-4. country_code MUST be one of: SCOTLAND, JAPAN, TAIWAN, USA, IRELAND, INDIA, CANADA, OTHER.
-5. For Scotland, region MUST be one of: Islay, Speyside, Highland, Campbeltown, Lowland, Islands; use "Unknown" if not determinable.
-6. bottler: use "OB" only when official bottling is supported; use the printed Independent Bottler name when applicable; otherwise use "Unknown".
-7. age_statement: integer years (e.g. 16), or null if NAS or not verifiable. ABV and PPM must be numeric only when explicitly visible or reliably known; otherwise null.
-8. style_tags: pick matching canonical English tags from ["Highball", "Cask Strength", "Single Cask", "Non-Chill Filtered", "Natural Colour", "Peated", "Sherry Bomb", "Independent Bottler", "Mizunara Oak", "Wine Cask", "Port Finish", "Floor Malting", "Small Batch"]. Include "Highball" whenever this whisky shines as a Highball (e.g. crisp Japanese malts, smoky coastal malts, balanced blends, or refreshing bourbon/rye).
-9. flavor_scores: rate 1.0 to 5.0 (one decimal place) across all 6 axes:
+4. Provide accurate Traditional Chinese (繁體中文) bottle_name, distillery, tasting_notes, nose_notes, palate_notes, finish_notes, distillery_story, flavor_tags (4-6 vivid whisky terms like "煙燻泥煤", "烏梅雪莉", "海鹽太妃糖"), and food_pairing (2-3 pairings).
+5. Also provide authentic English bottle_en, distillery_en, flavor_tags_en, and tasting_notes_en.
+6. country_code MUST be one of: SCOTLAND, JAPAN, TAIWAN, USA, IRELAND, INDIA, CANADA, OTHER.
+7. For Scotland, region MUST be one of: Islay, Speyside, Highland, Campbeltown, Lowland, Islands; use "Unknown" if not determinable.
+8. bottler: use "OB" only when official bottling is supported; use the printed Independent Bottler name when applicable; otherwise use "Unknown".
+9. age_statement: integer years (e.g. 16), or null if NAS or not verifiable. ABV and PPM must be numeric only when explicitly visible or reliably known; otherwise null.
+10. style_tags: pick matching canonical English tags from ["Highball", "Cask Strength", "Single Cask", "Non-Chill Filtered", "Natural Colour", "Peated", "Sherry Bomb", "Independent Bottler", "Mizunara Oak", "Wine Cask", "Port Finish", "Floor Malting", "Small Batch"]. Include "Highball" whenever this whisky shines as a Highball (e.g. crisp Japanese malts, smoky coastal malts, balanced blends, or refreshing bourbon/rye).
+11. flavor_scores: rate 1.0 to 5.0 (one decimal place) across all 6 axes:
    - peat (煙燻泥煤)
    - sherry (雪莉果乾)
    - oak (橡木香草)
