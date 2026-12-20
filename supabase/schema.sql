@@ -73,8 +73,8 @@ create index if not exists idx_whiskies_user_country_region
 create index if not exists idx_whiskies_style_tags
   on public.whiskies using gin (style_tags);
 
--- Auto-update updated_at trigger
-create or replace function public.handle_updated_at()
+-- Auto-update updated_at trigger (WhiskyLog isolated function)
+create or replace function public.handle_whisky_updated_at()
 returns trigger
 language plpgsql
 set search_path = ''
@@ -89,7 +89,7 @@ drop trigger if exists set_whiskies_updated_at on public.whiskies;
 create trigger set_whiskies_updated_at
   before update on public.whiskies
   for each row
-  execute function public.handle_updated_at();
+  execute function public.handle_whisky_updated_at();
 
 -- Enable RLS on whiskies
 alter table public.whiskies enable row level security;
@@ -175,17 +175,8 @@ create table if not exists public.whisky_catalog_cache (
   cache_key text primary key,
   bottle_name text not null,
   distillery text not null default '',
-  bottler text not null default 'OB',
-  country_code text not null default 'SCOTLAND',
-  region text not null default '',
-  whisky_type text not null default 'Single Malt',
-  age_statement integer check (age_statement is null or (age_statement >= 0 and age_statement <= 100)),
-  cask_type text not null default '',
-  abv numeric(4,1) check (abv is null or (abv > 0 and abv <= 85)),
-  ppm integer check (ppm is null or (ppm >= 0 and ppm <= 400)),
-  style_tags text[] not null default '{}',
-  distillery_story text not null default '',
-  sources text[] not null default '{}',
+  specs jsonb not null default '{}'::jsonb,
+  grounding_sources text[] not null default '{}',
   updated_at timestamptz not null default now()
 );
 
@@ -193,7 +184,7 @@ drop trigger if exists set_whisky_catalog_cache_updated_at on public.whisky_cata
 create trigger set_whisky_catalog_cache_updated_at
   before update on public.whisky_catalog_cache
   for each row
-  execute function public.handle_updated_at();
+  execute function public.handle_whisky_updated_at();
 
 alter table public.whisky_catalog_cache enable row level security;
 
@@ -218,34 +209,33 @@ create policy "whisky_catalog_cache_update_auth"
   using (char_length(cache_key) >= 3)
   with check (char_length(cache_key) >= 3);
 
--- 4. AI Usage Logs (Daily quota & observability)
-create table if not exists public.ai_usage_logs (
+-- 4. WhiskyLog AI Usage Logs (isolated table name to avoid conflicts)
+create table if not exists public.whisky_ai_usage_logs (
   id bigint generated always as identity primary key,
   user_id uuid not null references auth.users(id) on delete cascade,
-  endpoint text not null,
+  route text not null,
   model text not null,
-  status_code integer not null default 200,
   prompt_tokens integer not null default 0,
-  output_tokens integer not null default 0,
+  candidates_tokens integer not null default 0,
   total_tokens integer not null default 0,
   created_at timestamptz not null default now()
 );
 
-create index if not exists idx_ai_usage_logs_user_created
-  on public.ai_usage_logs (user_id, created_at desc);
+create index if not exists idx_whisky_ai_usage_logs_user_created
+  on public.whisky_ai_usage_logs (user_id, created_at desc);
 
-alter table public.ai_usage_logs enable row level security;
+alter table public.whisky_ai_usage_logs enable row level security;
 
-revoke all privileges on table public.ai_usage_logs from anon;
+revoke all privileges on table public.whisky_ai_usage_logs from anon;
 
-drop policy if exists "ai_usage_select_own" on public.ai_usage_logs;
-create policy "ai_usage_select_own"
-  on public.ai_usage_logs for select
+drop policy if exists "whisky_ai_usage_select_own" on public.whisky_ai_usage_logs;
+create policy "whisky_ai_usage_select_own"
+  on public.whisky_ai_usage_logs for select
   to authenticated
   using ((select auth.uid()) = user_id);
 
-drop policy if exists "ai_usage_insert_own" on public.ai_usage_logs;
-create policy "ai_usage_insert_own"
-  on public.ai_usage_logs for insert
+drop policy if exists "whisky_ai_usage_insert_own" on public.whisky_ai_usage_logs;
+create policy "whisky_ai_usage_insert_own"
+  on public.whisky_ai_usage_logs for insert
   to authenticated
   with check ((select auth.uid()) = user_id);

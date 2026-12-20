@@ -184,7 +184,7 @@ Return ONLY a valid JSON object (no markdown fences) with these keys:
     );
 
     const usage = res.json.usageMetadata;
-    void supabase.from('ai_usage_logs').insert({
+    void supabase.from('whisky_ai_usage_logs').insert({
       user_id: userId,
       route: '/api/enrich-whisky',
       model: res.usedModel,

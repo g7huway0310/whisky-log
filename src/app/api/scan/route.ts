@@ -260,7 +260,7 @@ Rules:
 
   if (supabase && userId) {
     const usage = res.json.usageMetadata;
-    void supabase.from('ai_usage_logs').insert({
+    void supabase.from('whisky_ai_usage_logs').insert({
       user_id: userId,
       route: '/api/scan',
       model: res.usedModel,
