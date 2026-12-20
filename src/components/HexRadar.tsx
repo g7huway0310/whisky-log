@@ -1,5 +1,6 @@
 'use client';
 
+import { memo } from 'react';
 import { getAxes } from '@/lib/i18n';
 import { useLang } from '@/components/LangProvider';
 import type { WhiskyFlavorScores } from '@/types/whisky';
@@ -11,7 +12,7 @@ interface HexRadarProps {
   showValues?: boolean;
 }
 
-export function HexRadar({
+export const HexRadar = memo(function HexRadar({
   scores,
   size = 156,
   compact = false,
@@ -131,4 +132,4 @@ export function HexRadar({
       })}
     </svg>
   );
-}
+});

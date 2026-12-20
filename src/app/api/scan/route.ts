@@ -1,4 +1,4 @@
-import { NextResponse } from 'next/server';
+import { after, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { getAuthClaimsUser } from '@/lib/supabase/authClaims';
 import { assertSameOrigin } from '@/lib/security';
@@ -157,7 +157,7 @@ Rules:
 5. For Scotland, region MUST be one of: Islay, Speyside, Highland, Campbeltown, Lowland, Islands.
 6. bottler: use "OB" for Official Bottling, or the Independent Bottler name (e.g. "Signatory Vintage", "Gordon & MacPhail", "SMWS").
 7. age_statement: integer years (e.g. 16), or null if NAS (No Age Statement).
-8. style_tags: pick matching canonical English tags from ["Cask Strength", "Single Cask", "Non-Chill Filtered", "Natural Colour", "Peated", "Sherry Bomb", "Independent Bottler", "Mizunara Oak", "Wine Cask", "Port Finish", "Floor Malting", "Small Batch"].
+8. style_tags: pick matching canonical English tags from ["Highball", "Cask Strength", "Single Cask", "Non-Chill Filtered", "Natural Colour", "Peated", "Sherry Bomb", "Independent Bottler", "Mizunara Oak", "Wine Cask", "Port Finish", "Floor Malting", "Small Batch"]. Include "Highball" whenever this whisky shines as a Highball (e.g. crisp Japanese malts, smoky coastal malts, balanced blends, or refreshing bourbon/rye).
 9. flavor_scores: rate 1.0 to 5.0 (one decimal place) across all 6 axes:
    - peat (煙燻泥煤)
    - sherry (雪莉果乾)
@@ -259,14 +259,19 @@ Rules:
   const items = rawItems.slice(0, 5).map(normalizeScanItem);
 
   if (supabase && userId) {
+    const db = supabase;
+    const uid = userId;
     const usage = res.json.usageMetadata;
-    void supabase.from('whisky_ai_usage_logs').insert({
-      user_id: userId,
-      route: '/api/scan',
-      model: res.usedModel,
-      prompt_tokens: usage?.promptTokenCount ?? 0,
-      candidates_tokens: usage?.candidatesTokenCount ?? 0,
-      total_tokens: usage?.totalTokenCount ?? 0,
+    const usedModel = res.usedModel;
+    after(async () => {
+      await db.from('whisky_ai_usage_logs').insert({
+        user_id: uid,
+        route: '/api/scan',
+        model: usedModel,
+        prompt_tokens: usage?.promptTokenCount ?? 0,
+        candidates_tokens: usage?.candidatesTokenCount ?? 0,
+        total_tokens: usage?.totalTokenCount ?? 0,
+      });
     });
   }
 

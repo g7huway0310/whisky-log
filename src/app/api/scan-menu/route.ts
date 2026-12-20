@@ -1,4 +1,4 @@
-import { NextResponse } from 'next/server';
+import { after, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { getAuthClaimsUser } from '@/lib/supabase/authClaims';
 import { assertSameOrigin } from '@/lib/security';
@@ -158,14 +158,19 @@ Task:
     .sort((a, b) => b.match_score - a.match_score);
 
   if (supabase && userId) {
+    const db = supabase;
+    const uid = userId;
     const usage = res.json.usageMetadata;
-    void supabase.from('whisky_ai_usage_logs').insert({
-      user_id: userId,
-      route: '/api/scan-menu',
-      model: res.usedModel,
-      prompt_tokens: usage?.promptTokenCount ?? 0,
-      candidates_tokens: usage?.candidatesTokenCount ?? 0,
-      total_tokens: usage?.totalTokenCount ?? 0,
+    const usedModel = res.usedModel;
+    after(async () => {
+      await db.from('whisky_ai_usage_logs').insert({
+        user_id: uid,
+        route: '/api/scan-menu',
+        model: usedModel,
+        prompt_tokens: usage?.promptTokenCount ?? 0,
+        candidates_tokens: usage?.candidatesTokenCount ?? 0,
+        total_tokens: usage?.totalTokenCount ?? 0,
+      });
     });
   }
 

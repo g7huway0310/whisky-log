@@ -16,6 +16,11 @@
   font-variant-numeric: tabular-nums;
 }
 
+.whisky-card-item {
+  content-visibility: auto;
+  contain-intrinsic-size: 0 340px;
+}
+
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }

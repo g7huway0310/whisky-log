@@ -10,6 +10,7 @@ import {
   formatRegionLabel,
 } from '@/lib/whiskyRegions';
 import { useLang } from '@/components/LangProvider';
+import { ScotlandMapSvg } from '@/components/ScotlandMapSvg';
 import type { CountryCode, WhiskyRecord } from '@/types/whisky';
 
 interface WhiskyAtlasMapProps {
@@ -19,50 +20,28 @@ interface WhiskyAtlasMapProps {
 
 type AtlasMode = 'scotland' | 'world';
 
-// Stylized editorial geometry for Scotland's 6 iconic whisky regions
-const SCOTLAND_PATHS: Record<
-  string,
-  { d: string; labelX: number; labelY: number; descZh: string; descEn: string }
-> = {
+const SCOTLAND_REGION_DESCRIPTIONS: Record<string, { descZh: string; descEn: string }> = {
   Islands: {
-    d: 'M72 48 L128 38 L142 78 L98 118 L64 96 Z',
-    labelX: 98,
-    labelY: 78,
     descZh: '海風鹽味、輕至中度煙燻（Skye、Orkney、Arran、Jura）',
     descEn: 'Maritime salt, heather smoke (Skye, Orkney, Arran, Jura)',
   },
   Highland: {
-    d: 'M146 60 L248 54 L268 122 L212 184 L126 178 L112 126 Z',
-    labelX: 184,
-    labelY: 128,
     descZh: '幅員最廣，涵蓋蜂蜜花香、厚實雪莉到海風氣息',
     descEn: 'Diverse terrain from heather honey to coastal richness',
   },
   Speyside: {
-    d: 'M242 96 L316 92 L322 152 L254 166 L232 132 Z',
-    labelX: 278,
-    labelY: 130,
     descZh: '蘇格蘭酒廠密度最高，以優雅果香與雪莉桶聞名',
     descEn: 'Heartland of single malts — orchard fruit & sherry elegance',
   },
   Islay: {
-    d: 'M58 176 L108 172 L114 232 L68 242 L48 210 Z',
-    labelX: 82,
-    labelY: 208,
     descZh: '泥煤聖地！煙燻、消毒水、海藻與焦油的極致魅力',
     descEn: 'Peat pilgrimage — medicinal smoke, brine & bonfire embers',
   },
   Campbeltown: {
-    d: 'M122 224 L164 218 L168 272 L128 282 L116 254 Z',
-    labelX: 143,
-    labelY: 252,
     descZh: '昔日威士忌之都，以油潤、海鹽、機油微甜與工藝感著稱',
     descEn: 'Historic whisky capital — oily, briny, dunnage & funky depth',
   },
   Lowland: {
-    d: 'M178 214 L302 204 L310 278 L184 286 Z',
-    labelX: 244,
-    labelY: 248,
     descZh: '柔和青草、麥芽餅乾與三次蒸餾輕盈花香',
     descEn: 'Gentle, grassy, floral & triple-distilled delicacy',
   },
@@ -103,6 +82,14 @@ export function WhiskyAtlasMap({ whiskies, onSelect }: WhiskyAtlasMapProps) {
     }
     return map;
   }, [whiskies]);
+
+  const scotlandCountRecord = useMemo(() => {
+    const out: Record<string, number> = {};
+    scotlandCounts.forEach((arr, key) => {
+      out[key] = arr.length;
+    });
+    return out;
+  }, [scotlandCounts]);
 
   const unlockedScotlandCount = useMemo(
     () => Array.from(scotlandCounts.values()).filter((arr) => arr.length > 0).length,
@@ -178,71 +165,14 @@ export function WhiskyAtlasMap({ whiskies, onSelect }: WhiskyAtlasMapProps) {
 
         {mode === 'scotland' ? (
           <div className="grid grid-cols-1 md:grid-cols-12 gap-5 items-center">
-            {/* Interactive Scotland SVG */}
-            <div className="md:col-span-7 bg-canvas rounded-2xl border border-line p-4 flex items-center justify-center">
-              <svg viewBox="0 0 365 320" className="w-full max-w-[380px] h-auto select-none">
-                <text
-                  x="18"
-                  y="24"
-                  className="fill-ash/70 font-serif italic"
-                  style={{ fontSize: '11px' }}
-                >
-                  SCOTLAND WHISKY REGIONS
-                </text>
-
-                {SCOTLAND_REGIONS.map((region) => {
-                  const geo = SCOTLAND_PATHS[region.id];
-                  if (!geo) return null;
-                  const count = scotlandCounts.get(region.id)?.length || 0;
-                  const isFocused = focusScotlandRegion === region.id;
-                  const isExplored = count > 0;
-
-                  const fill = isFocused
-                    ? '#B4432C'
-                    : isExplored
-                      ? '#8B4513'
-                      : '#EAE4DA';
-                  const textFill = isFocused || isExplored ? '#FFFFFF' : '#57534E';
-
-                  return (
-                    <g
-                      key={region.id}
-                      onClick={() => setFocusScotlandRegion(region.id)}
-                      className="cursor-pointer transition-opacity hover:opacity-90"
-                    >
-                      <path
-                        d={geo.d}
-                        fill={fill}
-                        fillOpacity={isFocused ? 0.95 : isExplored ? 0.8 : 0.95}
-                        stroke="#F8F6F2"
-                        strokeWidth="2.5"
-                        strokeLinejoin="round"
-                      />
-                      <text
-                        x={geo.labelX}
-                        y={geo.labelY - 4}
-                        textAnchor="middle"
-                        fill={textFill}
-                        className="font-semibold pointer-events-none"
-                        style={{ fontSize: '11px' }}
-                      >
-                        {lang === 'en' ? region.en : region.zh}
-                      </text>
-                      <text
-                        x={geo.labelX}
-                        y={geo.labelY + 12}
-                        textAnchor="middle"
-                        fill={textFill}
-                        fillOpacity={0.9}
-                        className="tabular pointer-events-none"
-                        style={{ fontSize: '10px' }}
-                      >
-                        {count > 0 ? `${count} 🥃` : '—'}
-                      </text>
-                    </g>
-                  );
-                })}
-              </svg>
+            {/* Authentic Scotland Coastline & 6 Whisky Regions SVG */}
+            <div className="md:col-span-7">
+              <ScotlandMapSvg
+                lang={lang}
+                focusedRegion={focusScotlandRegion}
+                regionCounts={scotlandCountRecord}
+                onSelectRegion={(regionId) => setFocusScotlandRegion(regionId)}
+              />
             </div>
 
             {/* Region Selector Pills + Description */}
@@ -250,7 +180,7 @@ export function WhiskyAtlasMap({ whiskies, onSelect }: WhiskyAtlasMapProps) {
               {SCOTLAND_REGIONS.map((r) => {
                 const count = scotlandCounts.get(r.id)?.length || 0;
                 const active = focusScotlandRegion === r.id;
-                const geo = SCOTLAND_PATHS[r.id];
+                const geo = SCOTLAND_REGION_DESCRIPTIONS[r.id];
                 return (
                   <button
                     key={r.id}

@@ -80,6 +80,7 @@ export function ScanModal({
 
   // Editable personal note + Dram Moment for scanned item
   const [scanNote, setScanNote] = useState('');
+  const [scanHighball, setScanHighball] = useState(false);
   const [dramWith, setDramWith] = useState('');
   const [dramPlace, setDramPlace] = useState('');
   const [dramQuote, setDramQuote] = useState('');
@@ -176,6 +177,9 @@ export function ScanModal({
       setScanItems(items);
       setActiveIdx(0);
       setScanNote(items[0]?.tasting_notes || '');
+      setScanHighball(
+        Boolean(items[0]?.style_tags?.some((t) => t.toLowerCase() === 'highball'))
+      );
     } catch {
       setError(lang === 'zh' ? '網路連線異常，請稍後再試。' : 'Network error.');
     } finally {
@@ -220,7 +224,9 @@ export function ScanModal({
         cask_number: item.cask_number,
         abv: item.abv,
         ppm: item.ppm ?? null,
-        style_tags: item.style_tags || [],
+        style_tags: scanHighball
+          ? Array.from(new Set(['Highball', ...(item.style_tags || [])]))
+          : (item.style_tags || []).filter((t) => t.toLowerCase() !== 'highball'),
         serving_style: item.serving_style,
         food_pairing: item.food_pairing || [],
         distillery_story: item.distillery_story,
@@ -563,6 +569,9 @@ export function ScanModal({
                           onClick={() => {
                             setActiveIdx(idx);
                             setScanNote(it.tasting_notes || '');
+                            setScanHighball(
+                              Boolean(it.style_tags?.some((t) => t.toLowerCase() === 'highball'))
+                            );
                           }}
                           className={`text-xs px-3 py-1 rounded-full font-semibold transition ${
                             idx === activeIdx
@@ -614,6 +623,22 @@ export function ScanModal({
 
                   {/* Quick personal note & Dram Moment */}
                   <div className="space-y-2.5 pt-2 border-t border-line">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-medium text-ash">
+                        {lang === 'zh' ? '品飲筆記與調飲標記' : 'Notes & Serving Tag'}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setScanHighball((v) => !v)}
+                        className={`text-xs px-3 py-1 rounded-full font-semibold transition border ${
+                          scanHighball
+                            ? 'bg-[#FEF3C7] text-[#92400E] border-[#F59E0B]/40'
+                            : 'bg-surface text-ash border-line hover:text-ink'
+                        }`}
+                      >
+                        🫧 {lang === 'zh' ? (scanHighball ? '適合 Highball ✓' : '適合 Highball？') : scanHighball ? 'Highball ✓' : 'Highball?'}
+                      </button>
+                    </div>
                     <textarea
                       rows={2}
                       value={scanNote}

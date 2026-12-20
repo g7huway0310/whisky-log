@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import dynamic from 'next/dynamic';
+import { useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react';
 import {
   Camera,
   Compass,
@@ -16,17 +17,46 @@ import { createClient } from '@/lib/supabase/client';
 import { deleteWhiskyPhotos } from '@/lib/photoStorage';
 import { UI_COPY } from '@/lib/i18n';
 import { WHISKY_COUNTRIES } from '@/lib/whiskyRegions';
-import { formatStyleTag } from '@/lib/whiskyTags';
+import { formatStyleTag, isHighballWhisky } from '@/lib/whiskyTags';
 import { DEMO_WHISKIES } from '@/lib/demoWhiskies';
 import { BrandLogo } from '@/components/BrandLogo';
 import { useLang } from '@/components/LangProvider';
 import { TasteProfileCard } from '@/components/TasteProfileCard';
 import { WhiskyCard } from '@/components/WhiskyCard';
-import { WhiskyDetailModal } from '@/components/WhiskyDetailModal';
-import { ScanModal } from '@/components/ScanModal';
-import { TimelineView } from '@/components/TimelineView';
-import { WhiskyAtlasMap } from '@/components/WhiskyAtlasMap';
 import type { CountryCode, WhiskyRecord } from '@/types/whisky';
+
+// Dynamic code-splitting: keep Scotland SVG paths, exifr, Canvas share card & modals out of initial `/` JS bundle
+const TimelineView = dynamic(
+  () => import('@/components/TimelineView').then((m) => m.TimelineView),
+  {
+    loading: () => (
+      <div className="rounded-[24px] bg-surface border border-line p-10 text-center text-xs text-ash animate-pulse">
+        Loading timeline…
+      </div>
+    ),
+  }
+);
+
+const WhiskyAtlasMap = dynamic(
+  () => import('@/components/WhiskyAtlasMap').then((m) => m.WhiskyAtlasMap),
+  {
+    loading: () => (
+      <div className="rounded-[24px] bg-surface border border-line p-10 text-center text-xs text-ash animate-pulse">
+        Loading Scotland & World Whisky Atlas…
+      </div>
+    ),
+  }
+);
+
+const WhiskyDetailModal = dynamic(
+  () => import('@/components/WhiskyDetailModal').then((m) => m.WhiskyDetailModal),
+  { ssr: false }
+);
+
+const ScanModal = dynamic(
+  () => import('@/components/ScanModal').then((m) => m.ScanModal),
+  { ssr: false }
+);
 
 interface WhiskyLibraryAppProps {
   mode: 'cloud' | 'demo';
@@ -51,7 +81,9 @@ export function WhiskyLibraryApp({
   const [whiskies, setWhiskies] = useState<WhiskyRecord[]>(initialWhiskies);
   const [activeTab, setActiveTab] = useState<ActiveTab>('library');
   const [search, setSearch] = useState('');
+  const deferredSearch = useDeferredValue(search);
   const [favOnly, setFavOnly] = useState(false);
+  const [highballOnly, setHighballOnly] = useState(false);
   const [countryFilter, setCountryFilter] = useState<CountryCode | 'ALL'>('ALL');
   const [styleTagFilter, setStyleTagFilter] = useState<string | null>(null);
   const [selectedWhisky, setSelectedWhisky] = useState<WhiskyRecord | null>(null);
@@ -73,24 +105,33 @@ export function WhiskyLibraryApp({
     }
   }, [mode]);
 
-  const persistDemo = (next: WhiskyRecord[]) => {
-    if (mode !== 'demo') return;
-    try {
-      window.localStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(next));
-    } catch {
-      // Ignore quota errors
-    }
-  };
+  const persistDemo = useCallback(
+    (next: WhiskyRecord[]) => {
+      if (mode !== 'demo') return;
+      try {
+        window.localStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // Ignore quota errors
+      }
+    },
+    [mode]
+  );
 
-  const resetDemo = () => {
+  const resetDemo = useCallback(() => {
     setWhiskies(DEMO_WHISKIES);
     persistDemo(DEMO_WHISKIES);
-  };
+  }, [persistDemo]);
+
+  const highballCount = useMemo(
+    () => whiskies.reduce((acc, w) => acc + (isHighballWhisky(w) ? 1 : 0), 0),
+    [whiskies]
+  );
 
   const filteredWhiskies = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = deferredSearch.trim().toLowerCase();
     return whiskies.filter((w) => {
       if (favOnly && !w.fav) return false;
+      if (highballOnly && !isHighballWhisky(w)) return false;
       if (countryFilter !== 'ALL' && w.country_code !== countryFilter) return false;
       if (styleTagFilter && !(w.style_tags || []).includes(styleTagFilter)) return false;
       if (!q) return true;
@@ -115,7 +156,7 @@ export function WhiskyLibraryApp({
         .toLowerCase();
       return hay.includes(q);
     });
-  }, [whiskies, search, favOnly, countryFilter, styleTagFilter]);
+  }, [whiskies, deferredSearch, favOnly, highballOnly, countryFilter, styleTagFilter]);
 
   const availableCountries = useMemo(() => {
     const counts = new Map<CountryCode, number>();
@@ -128,87 +169,119 @@ export function WhiskyLibraryApp({
     }));
   }, [whiskies]);
 
-  const handleToggleFav = async (target: WhiskyRecord) => {
-    const nextFav = !target.fav;
-    const nextList = whiskies.map((w) => (w.id === target.id ? { ...w, fav: nextFav } : w));
-    setWhiskies(nextList);
-    if (selectedWhisky?.id === target.id) {
-      setSelectedWhisky({ ...target, fav: nextFav });
-    }
+  const handleToggleFav = useCallback(
+    async (target: WhiskyRecord) => {
+      const nextFav = !target.fav;
+      setWhiskies((prev) => {
+        const nextList = prev.map((w) => (w.id === target.id ? { ...w, fav: nextFav } : w));
+        persistDemo(nextList);
+        return nextList;
+      });
+      setSelectedWhisky((prev) => (prev?.id === target.id ? { ...prev, fav: nextFav } : prev));
 
-    if (mode === 'demo') {
-      persistDemo(nextList);
-      return;
-    }
+      if (mode === 'demo') return;
 
-    const supabase = createClient();
-    await supabase.from('whiskies').update({ fav: nextFav }).eq('id', target.id);
-  };
+      const supabase = createClient();
+      await supabase.from('whiskies').update({ fav: nextFav }).eq('id', target.id);
+    },
+    [mode, persistDemo]
+  );
 
-  const handleSaveNewWhisky = async (draft: Omit<WhiskyRecord, 'id' | 'created_at'>) => {
-    if (mode === 'demo') {
-      const created: WhiskyRecord = {
-        ...draft,
-        id: `demo-${Date.now()}`,
-        created_at: new Date().toISOString(),
-      };
-      const nextList = [created, ...whiskies];
-      setWhiskies(nextList);
-      persistDemo(nextList);
-      return;
-    }
+  const handleSaveNewWhisky = useCallback(
+    async (draft: Omit<WhiskyRecord, 'id' | 'created_at'>) => {
+      if (mode === 'demo') {
+        const created: WhiskyRecord = {
+          ...draft,
+          id: `demo-${Date.now()}`,
+          created_at: new Date().toISOString(),
+        };
+        setWhiskies((prev) => {
+          const nextList = [created, ...prev];
+          persistDemo(nextList);
+          return nextList;
+        });
+        return;
+      }
 
-    const supabase = createClient();
-    const { data, error } = await supabase
-      .from('whiskies')
-      .insert(draft)
-      .select()
-      .single();
+      const supabase = createClient();
+      const { data, error } = await supabase
+        .from('whiskies')
+        .insert(draft)
+        .select()
+        .single();
 
-    if (error) throw error;
-    if (data) {
-      setWhiskies((prev) => [data as WhiskyRecord, ...prev]);
-    }
-  };
+      if (error) throw error;
+      if (data) {
+        setWhiskies((prev) => [data as WhiskyRecord, ...prev]);
+      }
+    },
+    [mode, persistDemo]
+  );
 
-  const handleUpdateWhisky = async (updated: WhiskyRecord) => {
-    const nextList = whiskies.map((w) => (w.id === updated.id ? updated : w));
-    setWhiskies(nextList);
-    setSelectedWhisky(updated);
+  const handleUpdateWhisky = useCallback(
+    async (updated: WhiskyRecord) => {
+      setWhiskies((prev) => {
+        const nextList = prev.map((w) => (w.id === updated.id ? updated : w));
+        persistDemo(nextList);
+        return nextList;
+      });
+      setSelectedWhisky(updated);
 
-    if (mode === 'demo') {
-      persistDemo(nextList);
-      return;
-    }
+      if (mode === 'demo') return;
 
-    const supabase = createClient();
-    const { id, created_at: _createdAt, user_id: _userId, ...patch } = updated;
-    void _createdAt;
-    void _userId;
-    await supabase.from('whiskies').update(patch).eq('id', id);
-  };
+      const supabase = createClient();
+      const { id, created_at: _createdAt, user_id: _userId, ...patch } = updated;
+      void _createdAt;
+      void _userId;
+      await supabase.from('whiskies').update(patch).eq('id', id);
+    },
+    [mode, persistDemo]
+  );
 
-  const handleDeleteWhisky = async (target: WhiskyRecord) => {
-    const nextList = whiskies.filter((w) => w.id !== target.id);
-    setWhiskies(nextList);
-    setSelectedWhisky(null);
+  const handleDeleteWhisky = useCallback(
+    async (target: WhiskyRecord) => {
+      setWhiskies((prev) => {
+        const nextList = prev.filter((w) => w.id !== target.id);
+        persistDemo(nextList);
+        return nextList;
+      });
+      setSelectedWhisky(null);
 
-    if (mode === 'demo') {
-      persistDemo(nextList);
-      return;
-    }
+      if (mode === 'demo') return;
 
-    const supabase = createClient();
-    await supabase.from('whiskies').delete().eq('id', target.id);
-    if (target.photo_paths?.length) {
-      await deleteWhiskyPhotos(target.photo_paths);
-    }
-  };
+      const supabase = createClient();
+      await supabase.from('whiskies').delete().eq('id', target.id);
+      if (target.photo_paths?.length) {
+        await deleteWhiskyPhotos(target.photo_paths);
+      }
+    },
+    [mode, persistDemo]
+  );
 
   const handleSignOut = async () => {
     const supabase = createClient();
     await supabase.auth.signOut();
     window.location.reload();
+  };
+
+  const handleClickStyleTag = useCallback((tag: string) => {
+    if (tag.toLowerCase() === 'highball') {
+      setHighballOnly(true);
+      setStyleTagFilter(null);
+      return;
+    }
+    setStyleTagFilter(tag);
+  }, []);
+
+  // Preload dynamic chunks on hover/focus for instant perceived transitions
+  const preloadAtlas = () => {
+    void import('@/components/WhiskyAtlasMap');
+  };
+  const preloadTimeline = () => {
+    void import('@/components/TimelineView');
+  };
+  const preloadScan = () => {
+    void import('@/components/ScanModal');
   };
 
   return (
@@ -269,10 +342,10 @@ export function WhiskyLibraryApp({
           <>
             <TasteProfileCard whiskies={whiskies} />
 
-            {/* Search & Filters */}
+            {/* Search & Quick Filters */}
             <section className="space-y-2.5">
-              <div className="flex items-center gap-2">
-                <div className="relative flex-1">
+              <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
+                <div className="relative flex-1 min-w-[200px]">
                   <Search className="w-4 h-4 text-ash absolute left-3.5 top-1/2 -translate-y-1/2" />
                   <input
                     type="text"
@@ -292,19 +365,66 @@ export function WhiskyLibraryApp({
                   )}
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => setFavOnly((v) => !v)}
-                  className={`px-3.5 py-2.5 rounded-2xl border text-xs font-semibold inline-flex items-center gap-1.5 transition shrink-0 ${
-                    favOnly
-                      ? 'bg-copper text-white border-copper'
-                      : 'bg-surface border-line text-ink hover:border-copper/50'
-                  }`}
-                >
-                  <Heart className={`w-3.5 h-3.5 ${favOnly ? 'fill-current' : ''}`} />
-                  {copy.favOnly}
-                </button>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setHighballOnly((v) => !v)}
+                    className={`px-3.5 py-2.5 rounded-2xl border text-xs font-semibold inline-flex items-center gap-1 transition ${
+                      highballOnly
+                        ? 'bg-[#D97706] text-white border-[#D97706] shadow-sm'
+                        : 'bg-surface border-line text-ink hover:border-[#D97706]/60'
+                    }`}
+                  >
+                    🫧 Highball
+                    {highballCount > 0 && (
+                      <span
+                        className={`tabular text-[10px] px-1.5 py-0.5 rounded-full ${
+                          highballOnly ? 'bg-white/20 text-white' : 'bg-[#FEF3C7] text-[#92400E]'
+                        }`}
+                      >
+                        {highballCount}
+                      </span>
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setFavOnly((v) => !v)}
+                    className={`px-3.5 py-2.5 rounded-2xl border text-xs font-semibold inline-flex items-center gap-1.5 transition ${
+                      favOnly
+                        ? 'bg-copper text-white border-copper'
+                        : 'bg-surface border-line text-ink hover:border-copper/50'
+                    }`}
+                  >
+                    <Heart className={`w-3.5 h-3.5 ${favOnly ? 'fill-current' : ''}`} />
+                    {copy.favOnly}
+                  </button>
+                </div>
               </div>
+
+              {/* Highball Collection Banner when active */}
+              {highballOnly && (
+                <div className="rounded-2xl bg-gradient-to-r from-[#FFFBEB] to-[#FEF3C7]/70 border border-[#FDE68A] px-4 py-3 flex items-center justify-between gap-3">
+                  <div>
+                    <div className="text-xs font-bold text-[#92400E]">
+                      🫧 {lang === 'zh' ? '適合 Highball 威士忌精選' : 'Highball-Friendly Selection'}
+                    </div>
+                    <p className="text-[11px] text-[#92400E]/85 mt-0.5">
+                      {lang === 'zh'
+                        ? '點進任一酒款可查看依六維雷達推薦的黃金氣泡比例與點綴建議。'
+                        : 'Open any dram for a radar-tailored Highball ratio & garnish recipe.'}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setHighballOnly(false)}
+                    className="text-xs text-[#92400E] hover:text-[#78350F] p-1"
+                    aria-label="Clear Highball filter"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              )}
 
               {/* Country Pills */}
               <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
@@ -356,20 +476,28 @@ export function WhiskyLibraryApp({
             {/* Whisky Feed */}
             {filteredWhiskies.length === 0 ? (
               <div className="rounded-[24px] bg-surface border border-line p-10 text-center space-y-2">
-                <div className="text-3xl">🥃</div>
+                <div className="text-3xl">{highballOnly ? '🫧' : '🥃'}</div>
                 <p className="text-sm font-semibold text-ink">
                   {whiskies.length === 0
                     ? copy.emptyTitle
-                    : lang === 'zh'
-                      ? '沒有符合篩選條件的威士忌'
-                      : 'No matching whiskies found'}
+                    : highballOnly
+                      ? lang === 'zh'
+                        ? '還沒有標記為「適合 Highball」的威士忌'
+                        : 'No Highball-tagged whiskies yet'
+                      : lang === 'zh'
+                        ? '沒有符合篩選條件的威士忌'
+                        : 'No matching whiskies found'}
                 </p>
                 <p className="text-xs text-ash">
                   {whiskies.length === 0
                     ? copy.emptyHint
-                    : lang === 'zh'
-                      ? '試著清除搜尋關鍵字或切換產國篩選。'
-                      : 'Try clearing your search or region filters.'}
+                    : highballOnly
+                      ? lang === 'zh'
+                        ? '點進任一酒款詳情頁按一下「🫧 標記 Highball」，或掃描白州、角瓶、泰斯卡等酒款即可自動收錄！'
+                        : 'Open any bottle and tap "Tag Highball", or scan a bottle to auto-detect.'
+                      : lang === 'zh'
+                        ? '試著清除搜尋關鍵字或切換產國篩選。'
+                        : 'Try clearing your search or region filters.'}
                 </p>
               </div>
             ) : (
@@ -380,7 +508,7 @@ export function WhiskyLibraryApp({
                     whisky={whisky}
                     onSelect={setSelectedWhisky}
                     onToggleFav={handleToggleFav}
-                    onClickStyleTag={(tag) => setStyleTagFilter(tag)}
+                    onClickStyleTag={handleClickStyleTag}
                   />
                 ))}
               </div>
@@ -420,6 +548,8 @@ export function WhiskyLibraryApp({
             </button>
             <button
               type="button"
+              onMouseEnter={preloadTimeline}
+              onFocus={preloadTimeline}
               onClick={() => setActiveTab('timeline')}
               className={`px-4 py-2 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 transition ${
                 activeTab === 'timeline'
@@ -432,6 +562,8 @@ export function WhiskyLibraryApp({
             </button>
             <button
               type="button"
+              onMouseEnter={preloadAtlas}
+              onFocus={preloadAtlas}
               onClick={() => setActiveTab('atlas')}
               className={`px-4 py-2 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 transition ${
                 activeTab === 'atlas'
@@ -447,6 +579,8 @@ export function WhiskyLibraryApp({
           {/* Floating Cask Amber Camera FAB */}
           <button
             type="button"
+            onMouseEnter={preloadScan}
+            onFocus={preloadScan}
             onClick={() => setShowScanModal(true)}
             aria-label={copy.scanBottle}
             className="w-12 h-12 rounded-full bg-amberBrand hover:bg-[#7A3B10] text-white shadow-[0_8px_24px_rgba(139,69,19,0.38)] transition-transform active:scale-95 flex items-center justify-center shrink-0"
@@ -456,7 +590,7 @@ export function WhiskyLibraryApp({
         </div>
       </div>
 
-      {/* Modals */}
+      {/* Modals (dynamically loaded on demand) */}
       {selectedWhisky && (
         <WhiskyDetailModal
           whisky={selectedWhisky}

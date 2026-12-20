@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo } from 'react';
+import { memo, useMemo } from 'react';
 import { Sparkles } from 'lucide-react';
 import { getAxes, UI_COPY } from '@/lib/i18n';
 import { formatRegionLabel } from '@/lib/whiskyRegions';
@@ -12,7 +12,7 @@ interface TasteProfileCardProps {
   whiskies: WhiskyRecord[];
 }
 
-export function TasteProfileCard({ whiskies }: TasteProfileCardProps) {
+export const TasteProfileCard = memo(function TasteProfileCard({ whiskies }: TasteProfileCardProps) {
   const { lang } = useLang();
   const copy = UI_COPY[lang];
   const axes = getAxes(lang);
@@ -173,4 +173,4 @@ export function TasteProfileCard({ whiskies }: TasteProfileCardProps) {
       </div>
     </section>
   );
-}
+});

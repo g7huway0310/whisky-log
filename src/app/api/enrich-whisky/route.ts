@@ -1,4 +1,4 @@
-import { NextResponse } from 'next/server';
+import { after, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { getAuthClaimsUser } from '@/lib/supabase/authClaims';
 import { assertSameOrigin } from '@/lib/security';
@@ -171,26 +171,32 @@ Return ONLY a valid JSON object (no markdown fences) with these keys:
   };
 
   if (supabase && userId) {
-    void supabase.from('whisky_catalog_cache').upsert(
-      {
-        cache_key: cacheKey,
-        bottle_name: bottleName,
-        distillery: distillery || 'Unknown',
-        specs: enriched,
-        grounding_sources: groundingSources,
-        updated_at: new Date().toISOString(),
-      },
-      { onConflict: 'cache_key' }
-    );
-
+    const db = supabase;
+    const uid = userId;
     const usage = res.json.usageMetadata;
-    void supabase.from('whisky_ai_usage_logs').insert({
-      user_id: userId,
-      route: '/api/enrich-whisky',
-      model: res.usedModel,
-      prompt_tokens: usage?.promptTokenCount ?? 0,
-      candidates_tokens: usage?.candidatesTokenCount ?? 0,
-      total_tokens: usage?.totalTokenCount ?? 0,
+    const usedModel = res.usedModel;
+    after(async () => {
+      await Promise.all([
+        db.from('whisky_catalog_cache').upsert(
+          {
+            cache_key: cacheKey,
+            bottle_name: bottleName,
+            distillery: distillery || 'Unknown',
+            specs: enriched,
+            grounding_sources: groundingSources,
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: 'cache_key' }
+        ),
+        db.from('whisky_ai_usage_logs').insert({
+          user_id: uid,
+          route: '/api/enrich-whisky',
+          model: usedModel,
+          prompt_tokens: usage?.promptTokenCount ?? 0,
+          candidates_tokens: usage?.candidatesTokenCount ?? 0,
+          total_tokens: usage?.totalTokenCount ?? 0,
+        }),
+      ]);
     });
   }
 

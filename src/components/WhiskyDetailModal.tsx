@@ -18,8 +18,12 @@ import {
 } from 'lucide-react';
 import { UI_COPY } from '@/lib/i18n';
 import { formatCountryLabel, formatRegionLabel, getCountryMeta } from '@/lib/whiskyRegions';
-import { formatStyleTag, formatWhiskyType } from '@/lib/whiskyTags';
-import { exportWhiskyShareCard } from '@/lib/shareCard';
+import {
+  formatStyleTag,
+  formatWhiskyType,
+  getHighballRecipe,
+  isHighballWhisky,
+} from '@/lib/whiskyTags';
 import { useLang } from '@/components/LangProvider';
 import { HexRadar } from '@/components/HexRadar';
 import { FlavorEditor } from '@/components/FlavorEditor';
@@ -100,10 +104,27 @@ export function WhiskyDetailModal({
   const handleShare = async () => {
     setSharing(true);
     try {
+      const { exportWhiskyShareCard } = await import('@/lib/shareCard');
       await exportWhiskyShareCard(whisky, lang);
     } finally {
       setSharing(false);
     }
+  };
+
+  const highballReady = isHighballWhisky(whisky);
+  const highballRecipe = highballReady ? getHighballRecipe(whisky.flavor_scores, lang) : null;
+
+  const handleToggleHighball = async () => {
+    const currentTags = whisky.style_tags || [];
+    const hasTag = currentTags.some((t) => t.toLowerCase() === 'highball');
+    const nextTags = hasTag
+      ? currentTags.filter((t) => t.toLowerCase() !== 'highball')
+      : ['Highball', ...currentTags];
+    await onUpdate({
+      ...whisky,
+      style_tags: nextTags,
+      updated_at: new Date().toISOString(),
+    });
   };
 
   const handleEnrichWeb = async () => {
@@ -252,7 +273,18 @@ export function WhiskyDetailModal({
               <span />
             )}
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handleToggleHighball}
+                className={`text-xs px-3 py-1.5 rounded-full font-medium inline-flex items-center gap-1 transition border ${
+                  highballReady
+                    ? 'bg-[#FEF3C7] text-[#92400E] border-[#F59E0B]/40'
+                    : 'bg-canvas text-ash border-line hover:text-ink'
+                }`}
+              >
+                🫧 {lang === 'zh' ? (highballReady ? '適合 Highball ✓' : '標記 Highball') : highballReady ? 'Highball ✓' : 'Tag Highball'}
+              </button>
               <button
                 type="button"
                 onClick={handleEnrichWeb}
@@ -337,6 +369,25 @@ export function WhiskyDetailModal({
                   #{formatStyleTag(tag, lang)}
                 </span>
               ))}
+            </div>
+          )}
+
+          {/* Sommelier Highball Serving Card */}
+          {highballRecipe && (
+            <div className="rounded-2xl bg-gradient-to-br from-[#FFFBEB] to-[#FEF3C7]/70 border border-[#FDE68A] p-4 space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="text-xs font-bold text-[#92400E]">
+                  🫧 {highballRecipe.styleTitle}
+                </div>
+                <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-white/80 text-[#92400E] border border-[#FDE68A]">
+                  {highballRecipe.ratio}
+                </span>
+              </div>
+              <div className="text-[11px] text-[#78350F] font-medium">
+                {lang === 'zh' ? '推薦點綴：' : 'Garnish: '}
+                {highballRecipe.garnish}
+              </div>
+              <p className="text-xs text-[#92400E]/90 leading-relaxed">{highballRecipe.tip}</p>
             </div>
           )}
 

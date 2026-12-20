@@ -1,9 +1,10 @@
 'use client';
 
+import { memo } from 'react';
 import { Heart, MapPin, Users, Wine } from 'lucide-react';
 import { UI_COPY } from '@/lib/i18n';
 import { formatCountryLabel, formatRegionLabel, getCountryMeta } from '@/lib/whiskyRegions';
-import { formatStyleTag, formatWhiskyType } from '@/lib/whiskyTags';
+import { formatStyleTag, formatWhiskyType, isHighballWhisky } from '@/lib/whiskyTags';
 import { useLang } from '@/components/LangProvider';
 import { HexRadar } from '@/components/HexRadar';
 import type { WhiskyRecord } from '@/types/whisky';
@@ -15,7 +16,7 @@ interface WhiskyCardProps {
   onClickStyleTag?: (tag: string) => void;
 }
 
-export function WhiskyCard({
+export const WhiskyCard = memo(function WhiskyCard({
   whisky,
   onSelect,
   onToggleFav,
@@ -43,11 +44,12 @@ export function WhiskyCard({
   const displayNote =
     lang === 'en' && whisky.tasting_notes_en ? whisky.tasting_notes_en : whisky.note;
   const dateLabel = (whisky.drank_at || whisky.created_at || '').slice(0, 10).replace(/-/g, '/');
+  const highballReady = isHighballWhisky(whisky);
 
   return (
     <article
       onClick={() => onSelect(whisky)}
-      className="group bg-surface rounded-[24px] border border-line p-5 cursor-pointer hover:border-amberBrand/40 hover:shadow-[0_6px_24px_rgba(44,26,14,0.06)] transition-all"
+      className="whisky-card-item group bg-surface rounded-[24px] border border-line p-5 cursor-pointer hover:border-amberBrand/40 hover:shadow-[0_6px_24px_rgba(44,26,14,0.06)] transition-all"
     >
       {/* Header row */}
       <div className="flex items-start justify-between gap-3">
@@ -110,6 +112,11 @@ export function WhiskyCard({
             {whisky.cask_type}
           </span>
         )}
+        {highballReady && (
+          <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-[#FEF3C7] text-[#92400E] border border-[#FDE68A]">
+            🫧 Highball
+          </span>
+        )}
       </div>
 
       {/* Style tags (clickable filter) */}
@@ -149,6 +156,7 @@ export function WhiskyCard({
                 alt={`${primaryTitle} photo ${i + 1}`}
                 className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-300"
                 loading="lazy"
+                decoding="async"
               />
             </div>
           ))}
@@ -214,4 +222,4 @@ export function WhiskyCard({
       )}
     </article>
   );
-}
+});
