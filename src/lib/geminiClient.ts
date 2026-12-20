@@ -31,7 +31,7 @@ export const SMART_MODEL_POOL = [
 ];
 
 export function extractFirstJsonObject(text: string): Record<string, unknown> | null {
-  const cleaned = text.replace(/```json\\s*/gi, '').replace(/```/g, '').trim();
+  const cleaned = text.replace(/```json\s*/gi, '').replace(/```/g, '').trim();
   const start = cleaned.indexOf('{');
   const end = cleaned.lastIndexOf('}');
   if (start === -1 || end === -1 || end <= start) return null;
