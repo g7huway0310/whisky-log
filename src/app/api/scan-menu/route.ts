@@ -121,12 +121,12 @@ Task:
       temperature: 0.3,
       responseMimeType: 'application/json',
       responseSchema,
-      thinkingConfig: { thinkingBudget: 0 },
+      thinkingConfig: { thinkingLevel: 'minimal' },
     },
   };
 
   const res = await callGeminiWithFallback(SMART_MODEL_POOL, apiKey, payload, {
-    perAttemptTimeoutMs: 25000,
+    perAttemptTimeoutMs: 8500,
   });
 
   if (!res.ok) {
