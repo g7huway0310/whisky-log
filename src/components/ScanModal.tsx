@@ -20,12 +20,12 @@ import { WHISKY_STYLE_TAGS, WHISKY_TYPES, formatStyleTag, formatWhiskyType } fro
 import { compressWhiskyImage, type CompressedImage } from '@/lib/imageUtils';
 import { extractPhotoExif } from '@/lib/exifUtils';
 import { uploadWhiskyPhoto } from '@/lib/photoStorage';
+import { formatWhiskySaveError } from '@/lib/whiskySaveErrors';
 import { blurCoord, loadCheersProfile, saveCheersProfile } from '@/lib/cheersUtils';
 import { useLang } from '@/components/LangProvider';
 import { HexRadar } from '@/components/HexRadar';
 import { FlavorEditor } from '@/components/FlavorEditor';
 import GeminiRescuePanel, { parseGeminiJson } from '@/components/GeminiRescuePanel';
-import WhiskyBatchScanWorkspace from '@/components/WhiskyBatchScanWorkspace';
 import type {
   BarMenuRecommendation,
   CountryCode,
@@ -43,7 +43,7 @@ interface ScanModalProps {
   onSaveWhisky: (record: Omit<WhiskyRecord, 'id' | 'created_at'>) => Promise<void>;
 }
 
-type ModalMode = 'bottle' | 'batch' | 'menu' | 'manual';
+type ModalMode = 'bottle' | 'menu' | 'manual';
 
 const DEFAULT_SCORES: WhiskyFlavorScores = {
   peat: 2.5,
@@ -53,6 +53,83 @@ const DEFAULT_SCORES: WhiskyFlavorScores = {
   spice: 3.0,
   body: 3.5,
 };
+
+function nullableNumber(value: unknown): number | null {
+  if (value === null || value === undefined || value === '') return null;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function nullableInteger(value: unknown): number | null {
+  const parsed = nullableNumber(value);
+  return parsed === null ? null : Math.round(parsed);
+}
+
+function stringArray(value: unknown): string[] {
+  return Array.isArray(value)
+    ? value.filter((entry): entry is string => typeof entry === 'string').map((entry) => entry.trim()).filter(Boolean)
+    : [];
+}
+
+function sanitizeWhiskyScanItem(item: WhiskyScanItem): WhiskyScanItem {
+  const rawScores = item.flavor_scores && typeof item.flavor_scores === 'object'
+    ? item.flavor_scores as unknown as Record<string, unknown>
+    : {};
+  const score = (key: keyof WhiskyFlavorScores) => {
+    const parsed = nullableNumber(rawScores[key]);
+    return parsed === null ? DEFAULT_SCORES[key] : Math.min(5, Math.max(1, parsed));
+  };
+  const countryCodes: CountryCode[] = ['SCOTLAND', 'JAPAN', 'TAIWAN', 'USA', 'IRELAND', 'INDIA', 'CANADA', 'OTHER'];
+  const raw = item as unknown as Record<string, unknown>;
+  const text = (key: string, fallback = '') => typeof raw[key] === 'string' ? String(raw[key]).trim() : fallback;
+
+  return {
+    bottle_name: text('bottle_name', 'Unknown'),
+    bottle_en: text('bottle_en', text('bottle_name', 'Unknown')),
+    distillery: text('distillery', 'Unknown Distillery'),
+    distillery_en: text('distillery_en') || undefined,
+    bottler: text('bottler', 'Unknown'),
+    distillery_city: text('distillery_city') || undefined,
+    distillery_lat: nullableNumber(raw.distillery_lat),
+    distillery_lng: nullableNumber(raw.distillery_lng),
+    country_code: countryCodes.includes(raw.country_code as CountryCode) ? raw.country_code as CountryCode : 'OTHER',
+    region: text('region', 'Unknown'),
+    whisky_type: text('whisky_type', 'Unknown'),
+    age_statement: nullableInteger(raw.age_statement),
+    cask_type: text('cask_type', 'Unknown'),
+    cask_number: text('cask_number') || undefined,
+    abv: nullableNumber(raw.abv),
+    ppm: nullableNumber(raw.ppm),
+    style_tags: stringArray(raw.style_tags),
+    serving_style: text('serving_style') || undefined,
+    food_pairing: stringArray(raw.food_pairing),
+    distillery_story: text('distillery_story') || undefined,
+    flavor_scores: {
+      peat: score('peat'),
+      sherry: score('sherry'),
+      oak: score('oak'),
+      floral: score('floral'),
+      spice: score('spice'),
+      body: score('body'),
+    },
+    flavor_tags: stringArray(raw.flavor_tags),
+    flavor_tags_en: stringArray(raw.flavor_tags_en),
+    nose_notes: text('nose_notes') || undefined,
+    palate_notes: text('palate_notes') || undefined,
+    finish_notes: text('finish_notes') || undefined,
+    tasting_notes: text('tasting_notes') || undefined,
+    tasting_notes_en: text('tasting_notes_en') || undefined,
+    group_index: nullableInteger(raw.group_index) ?? undefined,
+    photo_indices: Array.isArray(raw.photo_indices)
+      ? Array.from(new Set(raw.photo_indices.map(Number).filter((value) => Number.isInteger(value) && value > 0 && value <= 10)))
+      : [],
+    position_label: text('position_label') || undefined,
+    needs_web_enrich: typeof raw.needs_web_enrich === 'boolean' ? raw.needs_web_enrich : undefined,
+    web_enriched: typeof raw.web_enriched === 'boolean' ? raw.web_enriched : undefined,
+    grounding_sources: stringArray(raw.grounding_sources),
+  };
+}
+
 
 export function ScanModal({
   userId,
@@ -70,6 +147,7 @@ export function ScanModal({
   // Shared photo / EXIF state
   const [frontImg, setFrontImg] = useState<CompressedImage | null>(null);
   const [backImg, setBackImg] = useState<CompressedImage | null>(null);
+  const [additionalImgs, setAdditionalImgs] = useState<CompressedImage[]>([]);
   const [drankAt, setDrankAt] = useState(() => new Date().toISOString().slice(0, 10));
   const [drankLocation, setDrankLocation] = useState('');
   const [drankCoords, setDrankCoords] = useState<{ lat: number | null; lng: number | null }>({
@@ -83,6 +161,7 @@ export function ScanModal({
   const [scanItems, setScanItems] = useState<WhiskyScanItem[]>([]);
   const [activeIdx, setActiveIdx] = useState(0);
   const [saving, setSaving] = useState(false);
+  const [savedScanIndexes, setSavedScanIndexes] = useState<number[]>([]);
   const [dailyQuota, setDailyQuota] = useState<{ limit: number; used: number; remaining: number } | null>(null);
 
   // Editable personal note + Dram Moment for scanned item
@@ -145,31 +224,38 @@ export function ScanModal({
   const [rescueFiles, setRescueFiles] = useState<File[]>([]);
   useEffect(() => {
     setRescueFiles([
-      ...(frontImg ? [new File([frontImg.blob], 'whiskylog-front.jpg', { type: frontImg.mimeType })] : []),
-      ...(backImg ? [new File([backImg.blob], 'whiskylog-back.jpg', { type: backImg.mimeType })] : []),
+      ...(frontImg ? [new File([frontImg.blob], 'whiskylog-photo-1.jpg', { type: frontImg.mimeType })] : []),
+      ...additionalImgs.map((img, index) => new File([img.blob], `whiskylog-photo-${index + 2}.jpg`, { type: img.mimeType })),
+      ...(backImg ? [new File([backImg.blob], `whiskylog-photo-${additionalImgs.length + 2}.jpg`, { type: backImg.mimeType })] : []),
     ]);
-  }, [frontImg, backImg]);
-  const rescuePrompt = useMemo(() => `你是一位嚴謹的威士忌酒標資料典藏專家。請辨識照片中的同一支威士忌：第一張為正標，第二張（若有）為同一瓶酒的背標補充資訊，絕不可把背標當成另一支酒。
+  }, [frontImg, additionalImgs, backImg]);
+  const rescuePrompt = useMemo(() => `你是一位嚴謹的威士忌酒標資料典藏專家。請自動判斷上傳照片中包含幾支不同的威士忌，逐支辨識並回傳結果。
+
+【自動判斷單瓶或多瓶】
+- 只有一支酒瓶，且照片包含正標及選填背標：將所有屬於同一瓶的照片合併判讀，只回傳一筆 item。背標只能補充正標資訊，絕不可當成另一支酒。
+- 單張照片內若有多支不同酒瓶：依畫面由左至右、由前至後逐支辨識，每支酒各回傳一筆 item。
+- 一次上傳多張照片：請判斷哪些照片是同一支酒的正／背標或不同角度，哪些照片是不同酒款；相同酒瓶的照片合併，不同酒瓶分開列出。無法可靠判斷配對時，不可把不同酒款的資訊混用。
+- 最多辨識 5 支不同酒款。最外層格式必須為：{"items":[{...}]}。
 
 【輸出規則】
-- 最終只能輸出合法 JSON，不得輸出 Markdown 程式碼框、前言或解釋。最外層格式：{"items":[{...}]}，items 只包含這一支酒的一筆資料。
-- JSON 欄位名稱必須使用指定的英文 snake_case；欄位值依下方規定提供繁體中文及英文。
-- 忠實辨識酒標上的原文與數字，不可猜測或杜撰。未知文字填 "Unknown"，未知數值填 null。
-- 只有能確認為酒廠官方裝瓶時 bottler 才填 "OB"；獨立裝瓶請填標籤上的裝瓶商名稱；無法確認填 "Unknown"。
-- 背標只能補充正標的 ABV、裝瓶商、桶號、批次、容量、年份及法規資訊，不得建立重複酒款。
+- 最終只能輸出合法 JSON，不得輸出 Markdown 程式碼框、前言或解釋。
+- JSON 欄位名稱必須使用指定的英文 snake_case；主要內容提供繁體中文，指定 *_en 欄位提供正式英文。
+- 忠實辨識酒標原文與數字，不可猜測或杜撰。未知文字填 "Unknown"，未知數值填 null。
+- 每筆 item 必須填 position_label（例如「照片 1 左側」、「照片 2 酒瓶」）及 photo_indices（從 1 開始，列出該筆酒款所使用的照片編號）。
+- 若只有一支酒，回傳 1 筆 item；若有多支酒，依序回傳多筆 items。
 
-【雙語欄位】
-- bottle_name、distillery、nose_notes、palate_notes、finish_notes、tasting_notes、distillery_story、serving_style、food_pairing、flavor_tags：繁體中文。
-- bottle_en、distillery_en、flavor_tags_en、tasting_notes_en：正式英文。
-- 若沒有可靠的中文品牌／酒廠譯名，保留英文原名，不要自行創造譯名。
+【辨識欄位】
+bottle_name、bottle_en、group_index（可選）、photo_indices、position_label、distillery、distillery_en、bottler、distillery_city、country_code、region、whisky_type、age_statement、cask_type、cask_number、abv、ppm、style_tags、serving_style、food_pairing、distillery_story、flavor_scores、flavor_tags、flavor_tags_en、nose_notes、palate_notes、finish_notes、tasting_notes、tasting_notes_en。
+
+【資料品質與雙語要求】
+- bottle_name、distillery、nose_notes、palate_notes、finish_notes、tasting_notes、distillery_story、serving_style、food_pairing、flavor_tags 使用繁體中文；bottle_en、distillery_en、flavor_tags_en、tasting_notes_en 使用自然準確的英文。
+- 若無可靠中文品牌或酒廠譯名，保留英文原名，不要自行創造譯名。
+- bottler 只有確認酒廠官方裝瓶才填 "OB"；獨立裝瓶填標籤上的裝瓶商名稱；無法確認填 "Unknown"。
 - country_code 僅能是 SCOTLAND/JAPAN/TAIWAN/USA/IRELAND/INDIA/CANADA/OTHER。
-- 蘇格蘭 region 僅能是 Islay/Speyside/Highland/Campbeltown/Lowland/Islands；無法確認填 "Unknown"。其他國家填可確認的正式產區，否則填 "Unknown"。
-- age_statement 為年份整數或 null；abv、ppm 為數字或 null。cask_type、cask_number 只填有照片根據的資訊。
-- flavor_scores 包含 peat、sherry、oak、floral、spice、body 六個數值，範圍 1.0–5.0，可有一位小數。
-- style_tags 只能使用標準英文標籤：[Highball, Cask Strength, Single Cask, Non-Chill Filtered, Natural Colour, Peated, Sherry Bomb, Independent Bottler, Mizunara Oak, Wine Cask, Port Finish, Floor Malting, Small Batch]，只選有根據的項目。
-
-【JSON 欄位】
-bottle_name, bottle_en, distillery, distillery_en, bottler, distillery_city, country_code, region, whisky_type, age_statement, cask_type, cask_number, abv, ppm, style_tags, serving_style, food_pairing, distillery_story, flavor_scores, flavor_tags, flavor_tags_en, nose_notes, palate_notes, finish_notes, tasting_notes, tasting_notes_en。`, []);
+- 蘇格蘭 region 僅能是 Islay/Speyside/Highland/Campbeltown/Lowland/Islands；無法確認填 "Unknown"。
+- age_statement 為年份整數或 null；abv、ppm 為數字或 null；cask_type、cask_number 只填照片明確可見的資訊。
+- style_tags 僅能使用標準英文標籤：[Highball, Cask Strength, Single Cask, Non-Chill Filtered, Natural Colour, Peated, Sherry Bomb, Independent Bottler, Mizunara Oak, Wine Cask, Port Finish, Floor Malting, Small Batch]，只選有根據的項目。
+- flavor_scores 包含 peat、sherry、oak、floral、spice、body 六個數值，範圍 1.0–5.0，可有一位小數。`, []);
 
 
   const handlePhotoUpload = async (file: File, target: 'front' | 'back' | 'menu') => {
@@ -184,6 +270,9 @@ bottle_name, bottle_en, distillery, distillery_en, bottler, distillery_city, cou
 
       if (target === 'front') {
         setFrontImg(compressed);
+        setAdditionalImgs([]);
+        setScanItems([]);
+        setSavedScanIndexes([]);
         const exif = await extractPhotoExif(file);
         if (exif.takenAtIso) {
           setDrankAt(exif.takenAtIso.slice(0, 10));
@@ -205,9 +294,34 @@ bottle_name, bottle_en, distillery, distillery_en, bottler, distillery_city, cou
         }
       } else {
         setBackImg(compressed);
+        setScanItems([]);
+        setSavedScanIndexes([]);
       }
     } catch {
       setError(lang === 'zh' ? '圖片讀取失敗，請換一張照片重試。' : 'Failed to process image.');
+    }
+  };
+
+  const handleMultiplePhotoUpload = async (files: FileList | null) => {
+    if (!files?.length) return;
+    setError('');
+    try {
+      const selected = Array.from(files).slice(0, 10);
+      const compressed = await Promise.all(selected.map(file => compressWhiskyImage(file)));
+      setFrontImg(compressed[0]);
+      setAdditionalImgs(compressed.slice(1));
+      setBackImg(null);
+      setScanItems([]);
+      setSavedScanIndexes([]);
+      setActiveIdx(0);
+      const exif = await extractPhotoExif(selected[0]);
+      if (exif.takenAtIso) {
+        setDrankAt(exif.takenAtIso.slice(0, 10));
+        setDateSource('exif');
+      }
+      if (exif.lat !== null && exif.lng !== null) setDrankCoords({ lat: exif.lat, lng: exif.lng });
+    } catch {
+      setError('照片讀取失敗，請換一組照片重試。');
     }
   };
 
@@ -217,10 +331,8 @@ bottle_name, bottle_en, distillery, distillery_en, bottler, distillery_city, cou
     setScanning(true);
     setScanItems([]);
     try {
-      const images = [
-        { mimeType: frontImg.mimeType, data: frontImg.base64 },
-        ...(backImg ? [{ mimeType: backImg.mimeType, data: backImg.base64 }] : []),
-      ];
+      const allPhotos = [frontImg, ...additionalImgs, ...(backImg ? [backImg] : [])];
+      const images = allPhotos.map(photo => ({ mimeType: photo.mimeType, data: photo.base64 }));
       const res = await fetch('/api/scan', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -234,6 +346,7 @@ bottle_name, bottle_en, distillery, distillery_en, bottler, distillery_city, cou
       }
       const items = (json.items || []) as WhiskyScanItem[];
       setScanItems(items);
+      setSavedScanIndexes([]);
       setActiveIdx(0);
       setScanNote(items[0]?.tasting_notes || '');
       setScanHighball(
@@ -253,6 +366,7 @@ bottle_name, bottle_en, distillery, distillery_en, bottler, distillery_city, cou
     const items = rawItems.filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === 'object' && !Array.isArray(item)) as unknown as WhiskyScanItem[];
     if (!items.length || !items[0].bottle_name) throw new Error('Gemini JSON 沒有可用的威士忌辨識結果。');
     setScanItems(items.slice(0, 5));
+    setSavedScanIndexes([]);
     setActiveIdx(0);
     setScanNote(items[0].tasting_notes || '');
     setScanHighball(Boolean(items[0].style_tags?.some((tag) => tag.toLowerCase() === 'highball')));
@@ -264,52 +378,52 @@ bottle_name, bottle_en, distillery, distillery_en, bottler, distillery_city, cou
     setSaving(true);
     setError('');
     try {
+      const cleanItem = sanitizeWhiskyScanItem(item);
       const uploadedPhotos: string[] = [];
       const uploadedPaths: string[] = [];
-      if (frontImg) {
-        const up = await uploadWhiskyPhoto(userId, frontImg, 'front');
-        uploadedPhotos.push(up.url);
-        if (up.path) uploadedPaths.push(up.path);
-      }
-      if (backImg) {
-        const up = await uploadWhiskyPhoto(userId, backImg, 'back');
+      const allPhotos = [frontImg, ...additionalImgs, ...(backImg ? [backImg] : [])].filter((photo): photo is CompressedImage => Boolean(photo));
+      const photoIndexes = cleanItem.photo_indices?.length ? cleanItem.photo_indices : allPhotos.map((_, index) => index + 1);
+      for (const photoIndex of photoIndexes) {
+        const photo = allPhotos[photoIndex - 1];
+        if (!photo) continue;
+        const up = await uploadWhiskyPhoto(userId, photo, photoIndex === 1 ? 'front' : 'back');
         uploadedPhotos.push(up.url);
         if (up.path) uploadedPaths.push(up.path);
       }
 
       await onSaveWhisky({
         user_id: userId,
-        bottle_name: item.bottle_name,
-        bottle_en: item.bottle_en,
-        distillery: item.distillery,
-        distillery_en: item.distillery_en,
-        bottler: item.bottler || 'OB',
-        distillery_city: item.distillery_city,
-        distillery_lat: item.distillery_lat ?? null,
-        distillery_lng: item.distillery_lng ?? null,
-        country_code: item.country_code,
-        region: item.region,
-        whisky_type: item.whisky_type,
-        age_statement: item.age_statement,
-        cask_type: item.cask_type,
-        cask_number: item.cask_number,
-        abv: item.abv,
-        ppm: item.ppm ?? null,
+        bottle_name: cleanItem.bottle_name,
+        bottle_en: cleanItem.bottle_en,
+        distillery: cleanItem.distillery,
+        distillery_en: cleanItem.distillery_en,
+        bottler: cleanItem.bottler || 'OB',
+        distillery_city: cleanItem.distillery_city,
+        distillery_lat: cleanItem.distillery_lat ?? null,
+        distillery_lng: cleanItem.distillery_lng ?? null,
+        country_code: cleanItem.country_code,
+        region: cleanItem.region,
+        whisky_type: cleanItem.whisky_type,
+        age_statement: cleanItem.age_statement,
+        cask_type: cleanItem.cask_type,
+        cask_number: cleanItem.cask_number,
+        abv: cleanItem.abv,
+        ppm: cleanItem.ppm ?? null,
         style_tags: scanHighball
-          ? Array.from(new Set(['Highball', ...(item.style_tags || [])]))
-          : (item.style_tags || []).filter((t) => t.toLowerCase() !== 'highball'),
-        serving_style: item.serving_style,
-        food_pairing: item.food_pairing || [],
-        distillery_story: item.distillery_story,
+          ? Array.from(new Set(['Highball', ...(cleanItem.style_tags || [])]))
+          : (cleanItem.style_tags || []).filter((t) => t.toLowerCase() !== 'highball'),
+        serving_style: cleanItem.serving_style,
+        food_pairing: cleanItem.food_pairing || [],
+        distillery_story: cleanItem.distillery_story,
         fav: false,
-        flavor_scores: item.flavor_scores,
-        flavor_tags: item.flavor_tags || [],
-        flavor_tags_en: item.flavor_tags_en || [],
-        nose_notes: item.nose_notes,
-        palate_notes: item.palate_notes,
-        finish_notes: item.finish_notes,
-        note: scanNote.trim() || item.tasting_notes || '',
-        tasting_notes_en: item.tasting_notes_en,
+        flavor_scores: cleanItem.flavor_scores,
+        flavor_tags: cleanItem.flavor_tags || [],
+        flavor_tags_en: cleanItem.flavor_tags_en || [],
+        nose_notes: cleanItem.nose_notes,
+        palate_notes: cleanItem.palate_notes,
+        finish_notes: cleanItem.finish_notes,
+        note: scanNote.trim() || cleanItem.tasting_notes || '',
+        tasting_notes_en: cleanItem.tasting_notes_en,
         dram_with: dramWith.trim() || undefined,
         dram_place: dramPlace.trim() || undefined,
         dram_quote: dramQuote.trim() || undefined,
@@ -334,7 +448,7 @@ bottle_name, bottle_en, distillery, distillery_en, bottler, distillery_city, cou
         approx_lng: isShared
           ? blurCoord(drankCoords.lng ?? initialCheersProfile.approxLng)
           : null,
-        ai_raw_data: item as unknown as Record<string, unknown>,
+        ai_raw_data: cleanItem as unknown as Record<string, unknown>,
       });
       if (isShared) {
         saveCheersProfile({
@@ -344,9 +458,19 @@ bottle_name, bottle_en, distillery, distillery_en, bottler, distillery_city, cou
           approxLng: blurCoord(drankCoords.lng ?? initialCheersProfile.approxLng),
         });
       }
-      onClose();
+      const nextSaved = Array.from(new Set([...savedScanIndexes, activeIdx]));
+      setSavedScanIndexes(nextSaved);
+      const nextIndex = scanItems.findIndex((_, index) => !nextSaved.includes(index));
+      if (nextIndex >= 0) {
+        setActiveIdx(nextIndex);
+        setScanNote(scanItems[nextIndex]?.tasting_notes || '');
+        setScanHighball(Boolean(scanItems[nextIndex]?.style_tags?.some((tag) => tag.toLowerCase() === 'highball')));
+        setError(`已儲存 ${nextSaved.length} / ${scanItems.length} 支，請繼續確認下一支。`);
+      } else {
+        onClose();
+      }
     } catch (err) {
-      setError(err instanceof Error ? err.message : '儲存失敗');
+      setError(formatWhiskySaveError(err, '瓶標辨識紀錄儲存'));
     } finally {
       setSaving(false);
     }
@@ -474,7 +598,7 @@ bottle_name, bottle_en, distillery, distillery_en, bottler, distillery_city, cou
       }
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : '儲存失敗');
+      setError(formatWhiskySaveError(err, '手動紀錄儲存'));
     } finally {
       setSaving(false);
     }
@@ -513,7 +637,7 @@ bottle_name, bottle_en, distillery, distillery_en, bottler, distillery_city, cou
             </button>
           </div>
 
-          <div className="grid grid-cols-4 gap-1 p-1 rounded-2xl bg-tagBg">
+          <div className="grid grid-cols-3 gap-1 p-1 rounded-2xl bg-tagBg">
             <button
               type="button"
               onClick={() => {
@@ -526,19 +650,6 @@ bottle_name, bottle_en, distillery, distillery_en, bottler, distillery_city, cou
             >
               <Camera className="w-3.5 h-3.5 text-amberBrand" />
               {copy.scanBottle}
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setMode('batch');
-                setError('');
-              }}
-              className={`py-2 px-1 rounded-xl text-[10px] sm:text-xs font-semibold inline-flex items-center justify-center gap-1 transition ${
-                mode === 'batch' ? 'bg-surface text-ink shadow-sm' : 'text-ash hover:text-ink'
-              }`}
-            >
-              <Sparkles className="w-3.5 h-3.5 text-amberBrand" />
-              {lang === 'zh' ? '批次辨識' : 'Batch Scan'}
             </button>
             <button
               type="button"
@@ -574,19 +685,11 @@ bottle_name, bottle_en, distillery, distillery_en, bottler, distillery_city, cou
           {error && (
             <div className="rounded-2xl bg-copper/10 border border-copper/25 px-4 py-3 text-xs text-copper flex items-start gap-2">
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-              <span>{error}</span>
+              <span className="min-w-0 whitespace-pre-wrap break-words">{error}</span>
             </div>
           )}
 
-          {mode === 'batch' && (
-            <WhiskyBatchScanWorkspace
-              userId={userId}
-              lang={lang}
-              onSaveWhisky={onSaveWhisky}
-              onClose={onClose}
-              onBack={() => setMode('bottle')}
-            />
-          )}
+
 
           {/* MODE 1: BOTTLE SCAN */}
           {mode === 'bottle' && (
@@ -598,10 +701,11 @@ bottle_name, bottle_en, distillery, distillery_en, bottler, distillery_city, cou
                     ref={frontInputRef}
                     type="file"
                     accept="image/*"
+                    multiple
                     className="hidden"
                     onChange={(e) => {
-                      const f = e.target.files?.[0];
-                      if (f) void handlePhotoUpload(f, 'front');
+                      void handleMultiplePhotoUpload(e.target.files);
+                      e.currentTarget.value = '';
                     }}
                   />
                   <button
@@ -620,7 +724,7 @@ bottle_name, bottle_en, distillery, distillery_en, bottler, distillery_city, cou
                       <>
                         <Upload className="w-5 h-5 text-amberBrand" />
                         <span className="text-xs font-semibold text-ink">
-                          {lang === 'zh' ? '上傳酒標正面 / 整排品飲照' : 'Front Label / Flight'}
+                          {lang === 'zh' ? '上傳酒標／多瓶照片（最多 10 張）' : 'Bottle Labels / Multiple Bottles'}
                         </span>
                         <span className="text-[10px] text-ash">
                           {lang === 'zh' ? '自動讀取 EXIF 日期與地點' : 'Auto EXIF date & GPS'}
@@ -658,7 +762,7 @@ bottle_name, bottle_en, distillery, distillery_en, bottler, distillery_city, cou
                       <>
                         <Camera className="w-5 h-5 text-ash" />
                         <span className="text-xs font-medium text-ink">
-                          {lang === 'zh' ? '背標 / 桶號特寫（選填）' : 'Back Label (Optional)'}
+                          {lang === 'zh' ? '補充背標照片（選填）' : 'Optional Back Label'}
                         </span>
                         <span className="text-[10px] text-ash">
                           {lang === 'zh' ? '補齊 ABV、桶號與酒廠資訊' : 'For cask #, ABV & details'}
@@ -707,12 +811,15 @@ bottle_name, bottle_en, distillery, distillery_en, bottler, distillery_city, cou
               </button>
 
               {frontImg && (
+                <>
+                {frontImg && <div className="flex items-center justify-between gap-2 text-[11px] text-ash"><span>已選取 {additionalImgs.length + 1 + (backImg ? 1 : 0)} 張照片；AI 將自動判斷正背標配對與不同酒款。</span><button type="button" onClick={() => { setFrontImg(null); setAdditionalImgs([]); setBackImg(null); setScanItems([]); setSavedScanIndexes([]); setActiveIdx(0); }} className="shrink-0 rounded-lg border border-line bg-white px-2 py-1 font-semibold text-ash">移除全部照片</button></div>}
                 <GeminiRescuePanel
                   files={rescueFiles}
                   prompt={rescuePrompt}
                   disabled={scanning || saving}
                   onParsed={applySingleGeminiRescue}
                 />
+                </>
               )}
 
               {/* AI Scan Result Preview */}
@@ -735,10 +842,12 @@ bottle_name, bottle_en, distillery, distillery_en, bottler, distillery_city, cou
                           className={`text-xs px-3 py-1 rounded-full font-semibold transition ${
                             idx === activeIdx
                               ? 'bg-amberBrand text-white'
-                              : 'bg-surface border border-line text-ash hover:text-ink'
+                              : savedScanIndexes.includes(idx)
+                                ? 'bg-emerald-50 border border-emerald-200 text-emerald-800'
+                                : 'bg-surface border border-line text-ash hover:text-ink'
                           }`}
                         >
-                          {it.position_label ? `${it.position_label} · ` : `#${idx + 1} `}
+                          {savedScanIndexes.includes(idx) ? '✓ ' : ''}{it.position_label ? `${it.position_label} · ` : `#${idx + 1} `}
                           {it.bottle_name.slice(0, 14)}
                         </button>
                       ))}
@@ -916,11 +1025,11 @@ bottle_name, bottle_en, distillery, distillery_en, bottler, distillery_city, cou
                   <button
                     type="button"
                     onClick={handleSaveScannedItem}
-                    disabled={saving}
+                    disabled={saving || savedScanIndexes.includes(activeIdx)}
                     className="w-full py-3 rounded-2xl bg-amberBrand text-white font-semibold text-sm inline-flex items-center justify-center gap-2 hover:opacity-95 disabled:opacity-60"
                   >
                     <Check className="w-4 h-4" />
-                    {saving ? copy.saving : copy.save}
+                    {saving ? copy.saving : savedScanIndexes.includes(activeIdx) ? '此酒款已儲存' : scanItems.length > 1 ? `確認並儲存此酒款（${savedScanIndexes.length + 1}/${scanItems.length}）` : copy.save}
                   </button>
                 </div>
               )}

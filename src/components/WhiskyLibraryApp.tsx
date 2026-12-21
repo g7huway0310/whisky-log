@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { deleteWhiskyPhotos } from '@/lib/photoStorage';
+import { ensureWhiskySession, WhiskySaveError } from '@/lib/whiskySaveErrors';
 import { formatDistanceLabel, loadCheersProfile } from '@/lib/cheersUtils';
 import { UI_COPY } from '@/lib/i18n';
 import { WHISKY_COUNTRIES } from '@/lib/whiskyRegions';
@@ -293,13 +294,26 @@ export function WhiskyLibraryApp({
       }
 
       const supabase = createClient();
+      await ensureWhiskySession(supabase, '資料庫寫入前 Session 檢查');
       const { data, error } = await supabase
         .from('whiskies')
         .insert(draft)
         .select()
         .single();
 
-      if (error) throw error;
+      if (error) {
+        throw new WhiskySaveError(
+          'Supabase whiskies 資料庫 INSERT',
+          error.message,
+          error.code === 'PGRST301' ? 401 : error.code === '42501' ? 403 : ['23505', '23503'].includes(error.code) ? 409 : ['23502', '22P02'].includes(error.code) ? 400 : undefined,
+          error.code,
+          error.details || undefined,
+          error.hint || undefined
+        );
+      }
+      if (!data) {
+        throw new WhiskySaveError('Supabase whiskies 資料庫 INSERT', '資料庫未回傳新增紀錄。');
+      }
       if (data) {
         setWhiskies((prev) => [data as WhiskyRecord, ...prev]);
       }
