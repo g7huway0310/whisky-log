@@ -60,6 +60,11 @@ function nullableNumber(value: unknown): number | null {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
+function nullableInteger(value: unknown): number | null {
+  const parsed = nullableNumber(value);
+  return parsed === null ? null : Math.round(parsed);
+}
+
 function stringArray(value: unknown): string[] {
   return Array.isArray(value)
     ? value.filter((entry): entry is string => typeof entry === 'string').map((entry) => entry.trim()).filter(Boolean)
@@ -79,7 +84,6 @@ function sanitizeWhiskyScanItem(item: WhiskyScanItem): WhiskyScanItem {
   const text = (key: string, fallback = '') => typeof raw[key] === 'string' ? String(raw[key]).trim() : fallback;
 
   return {
-    ...item,
     bottle_name: text('bottle_name', 'Unknown'),
     bottle_en: text('bottle_en', text('bottle_name', 'Unknown')),
     distillery: text('distillery', 'Unknown Distillery'),
@@ -91,7 +95,7 @@ function sanitizeWhiskyScanItem(item: WhiskyScanItem): WhiskyScanItem {
     country_code: countryCodes.includes(raw.country_code as CountryCode) ? raw.country_code as CountryCode : 'OTHER',
     region: text('region', 'Unknown'),
     whisky_type: text('whisky_type', 'Unknown'),
-    age_statement: nullableNumber(raw.age_statement),
+    age_statement: nullableInteger(raw.age_statement),
     cask_type: text('cask_type', 'Unknown'),
     cask_number: text('cask_number') || undefined,
     abv: nullableNumber(raw.abv),
@@ -115,9 +119,14 @@ function sanitizeWhiskyScanItem(item: WhiskyScanItem): WhiskyScanItem {
     finish_notes: text('finish_notes') || undefined,
     tasting_notes: text('tasting_notes') || undefined,
     tasting_notes_en: text('tasting_notes_en') || undefined,
+    group_index: nullableInteger(raw.group_index) ?? undefined,
     photo_indices: Array.isArray(raw.photo_indices)
-      ? raw.photo_indices.map(Number).filter((value) => Number.isInteger(value) && value > 0)
+      ? Array.from(new Set(raw.photo_indices.map(Number).filter((value) => Number.isInteger(value) && value > 0 && value <= 10)))
       : [],
+    position_label: text('position_label') || undefined,
+    needs_web_enrich: typeof raw.needs_web_enrich === 'boolean' ? raw.needs_web_enrich : undefined,
+    web_enriched: typeof raw.web_enriched === 'boolean' ? raw.web_enriched : undefined,
+    grounding_sources: stringArray(raw.grounding_sources),
   };
 }
 
