@@ -83,6 +83,7 @@ export function ScanModal({
   const [scanItems, setScanItems] = useState<WhiskyScanItem[]>([]);
   const [activeIdx, setActiveIdx] = useState(0);
   const [saving, setSaving] = useState(false);
+  const [savedScanIndexes, setSavedScanIndexes] = useState<number[]>([]);
   const [dailyQuota, setDailyQuota] = useState<{ limit: number; used: number; remaining: number } | null>(null);
 
   // Editable personal note + Dram Moment for scanned item
@@ -228,6 +229,7 @@ bottle_name、bottle_en、distillery、distillery_en、bottler、distillery_city
       setAdditionalImgs(compressed.slice(1));
       setBackImg(null);
       setScanItems([]);
+      setSavedScanIndexes([]);
       setActiveIdx(0);
       const exif = await extractPhotoExif(selected[0]);
       if (exif.takenAtIso) {
@@ -261,6 +263,7 @@ bottle_name、bottle_en、distillery、distillery_en、bottler、distillery_city
       }
       const items = (json.items || []) as WhiskyScanItem[];
       setScanItems(items);
+      setSavedScanIndexes([]);
       setActiveIdx(0);
       setScanNote(items[0]?.tasting_notes || '');
       setScanHighball(
@@ -280,6 +283,7 @@ bottle_name、bottle_en、distillery、distillery_en、bottler、distillery_city
     const items = rawItems.filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === 'object' && !Array.isArray(item)) as unknown as WhiskyScanItem[];
     if (!items.length || !items[0].bottle_name) throw new Error('Gemini JSON 沒有可用的威士忌辨識結果。');
     setScanItems(items.slice(0, 5));
+    setSavedScanIndexes([]);
     setActiveIdx(0);
     setScanNote(items[0].tasting_notes || '');
     setScanHighball(Boolean(items[0].style_tags?.some((tag) => tag.toLowerCase() === 'highball')));
@@ -370,7 +374,17 @@ bottle_name、bottle_en、distillery、distillery_en、bottler、distillery_city
           approxLng: blurCoord(drankCoords.lng ?? initialCheersProfile.approxLng),
         });
       }
-      onClose();
+      const nextSaved = Array.from(new Set([...savedScanIndexes, activeIdx]));
+      setSavedScanIndexes(nextSaved);
+      const nextIndex = scanItems.findIndex((_, index) => !nextSaved.includes(index));
+      if (nextIndex >= 0) {
+        setActiveIdx(nextIndex);
+        setScanNote(scanItems[nextIndex]?.tasting_notes || '');
+        setScanHighball(Boolean(scanItems[nextIndex]?.style_tags?.some((tag) => tag.toLowerCase() === 'highball')));
+        setError(`已儲存 ${nextSaved.length} / ${scanItems.length} 支，請繼續確認下一支。`);
+      } else {
+        onClose();
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : '儲存失敗');
     } finally {
@@ -603,10 +617,11 @@ bottle_name、bottle_en、distillery、distillery_en、bottler、distillery_city
                     ref={frontInputRef}
                     type="file"
                     accept="image/*"
+                    multiple
                     className="hidden"
                     onChange={(e) => {
-                      const f = e.target.files?.[0];
-                      if (f) void handlePhotoUpload(f, 'front');
+                      void handleMultiplePhotoUpload(e.target.files);
+                      e.currentTarget.value = '';
                     }}
                   />
                   <button
@@ -712,12 +727,15 @@ bottle_name、bottle_en、distillery、distillery_en、bottler、distillery_city
               </button>
 
               {frontImg && (
+                <>
+                {additionalImgs.length > 0 && <p className="text-[11px] text-ash">已選取 {additionalImgs.length + 1 + (backImg ? 1 : 0)} 張照片；AI 將自動判斷正背標配對與不同酒款。</p>}
                 <GeminiRescuePanel
                   files={rescueFiles}
                   prompt={rescuePrompt}
                   disabled={scanning || saving}
                   onParsed={applySingleGeminiRescue}
                 />
+                </>
               )}
 
               {/* AI Scan Result Preview */}
@@ -740,10 +758,12 @@ bottle_name、bottle_en、distillery、distillery_en、bottler、distillery_city
                           className={`text-xs px-3 py-1 rounded-full font-semibold transition ${
                             idx === activeIdx
                               ? 'bg-amberBrand text-white'
-                              : 'bg-surface border border-line text-ash hover:text-ink'
+                              : savedScanIndexes.includes(idx)
+                                ? 'bg-emerald-50 border border-emerald-200 text-emerald-800'
+                                : 'bg-surface border border-line text-ash hover:text-ink'
                           }`}
                         >
-                          {it.position_label ? `${it.position_label} · ` : `#${idx + 1} `}
+                          {savedScanIndexes.includes(idx) ? '✓ ' : ''}{it.position_label ? `${it.position_label} · ` : `#${idx + 1} `}
                           {it.bottle_name.slice(0, 14)}
                         </button>
                       ))}
@@ -925,7 +945,7 @@ bottle_name、bottle_en、distillery、distillery_en、bottler、distillery_city
                     className="w-full py-3 rounded-2xl bg-amberBrand text-white font-semibold text-sm inline-flex items-center justify-center gap-2 hover:opacity-95 disabled:opacity-60"
                   >
                     <Check className="w-4 h-4" />
-                    {saving ? copy.saving : copy.save}
+                    {saving ? copy.saving : scanItems.length > 1 ? `確認並儲存此酒款（${savedScanIndexes.length + 1}/${scanItems.length}）` : copy.save}
                   </button>
                 </div>
               )}
