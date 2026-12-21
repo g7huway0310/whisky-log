@@ -28,9 +28,13 @@ import { formatStyleTag, isHighballWhisky } from '@/lib/whiskyTags';
 import { DEMO_WHISKIES } from '@/lib/demoWhiskies';
 import { BrandLogo } from '@/components/BrandLogo';
 import { useLang } from '@/components/LangProvider';
-import { MyProfileView } from '@/components/MyProfileView';
 import { WhiskyCard } from '@/components/WhiskyCard';
 import type { CountryCode, WhiskyCheer, WhiskyRecord } from '@/types/whisky';
+
+const MyProfileView = dynamic(
+  () => import('@/components/MyProfileView').then((m) => m.MyProfileView),
+  { ssr: false }
+);
 
 const WhiskyAtlasMap = dynamic(
   () => import('@/components/WhiskyAtlasMap').then((m) => m.WhiskyAtlasMap),
