@@ -471,7 +471,7 @@ export function WhiskyLibraryApp({
             <section aria-label={lang === 'zh' ? '搜尋酒款' : 'Search whiskies'} className="space-y-2 rounded-[22px] border border-[#E5D9CC] bg-[#F8F4EE] p-3.5">
               <div className="relative">
                 <Search className="pointer-events-none absolute left-3.5 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-[#8A715C]" />
-                <input type="search" value={search} onChange={(event) => setSearch(event.target.value)}
+                <input type="text" inputMode="search" value={search} onChange={(event) => setSearch(event.target.value)}
                   aria-label={lang === 'zh' ? '搜尋酒名、酒廠、產國、產區、酒桶與風味' : 'Search bottle, distillery, country, region, cask and tasting notes'}
                   placeholder={lang === 'zh' ? '搜尋酒名、酒廠、產國、產區、酒桶、風味…' : 'Search bottle, distillery, country, region, cask, flavor…'}
                   className="h-12 w-full rounded-xl border border-transparent bg-[#EEE6DC] pl-11 pr-12 text-base text-[#3A2418] outline-none transition placeholder:text-[#9A8775] focus:border-[#CDBBA8] focus:bg-white" />
@@ -500,7 +500,7 @@ export function WhiskyLibraryApp({
                 <p className="text-sm font-semibold text-ink">
                   {whiskies.length === 0
                     ? copy.emptyTitle
-                    : highballOnly
+                    : highballOnly && !search.trim() && countryFilter === 'ALL' && !favOnly && !styleTagFilter
                       ? lang === 'zh'
                         ? '還沒有標記為「適合 Highball」的威士忌'
                         : 'No Highball-tagged whiskies yet'
