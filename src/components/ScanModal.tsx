@@ -439,7 +439,7 @@ bottle_name、bottle_en、group_index（可選）、photo_indices、position_lab
         approx_lng: isShared
           ? blurCoord(drankCoords.lng ?? initialCheersProfile.approxLng)
           : null,
-        ai_raw_data: item as unknown as Record<string, unknown>,
+        ai_raw_data: cleanItem as unknown as Record<string, unknown>,
       });
       if (isShared) {
         saveCheersProfile({
