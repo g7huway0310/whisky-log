@@ -278,7 +278,7 @@ export function WhiskyLibraryApp({
   );
 
   const handleSaveNewWhisky = useCallback(
-    async (draft: Omit<WhiskyRecord, 'id' | 'created_at'>) => {
+    async (draft: Omit<WhiskyRecord, 'id' | 'created_at'>, requestId?: string) => {
       if (mode === 'demo') {
         const created: WhiskyRecord = {
           ...draft,
@@ -295,13 +295,46 @@ export function WhiskyLibraryApp({
 
       const supabase = createClient();
       await ensureWhiskySession(supabase, '資料庫寫入前 Session 檢查');
+      // Batch entries keep this UUID in IndexedDB. Reusing it makes retries safe even
+      // when Postgres committed successfully but the browser timed out before receiving
+      // the response. The primary key on whiskies.id is the atomic idempotency guard.
+      const recordId = requestId || crypto.randomUUID();
+      const { data: existing, error: lookupError } = await supabase
+        .from('whiskies')
+        .select()
+        .eq('id', recordId)
+        .eq('user_id', userId)
+        .maybeSingle();
+
+      if (lookupError) {
+        throw new WhiskySaveError('Supabase whiskies 冪等性查詢', lookupError.message, undefined, lookupError.code, lookupError.details || undefined, lookupError.hint || undefined);
+      }
+      if (existing) {
+        setWhiskies((prev) => prev.some((item) => item.id === recordId) ? prev : [existing as WhiskyRecord, ...prev]);
+        return;
+      }
+
       const { data, error } = await supabase
         .from('whiskies')
-        .insert(draft)
+        .insert({ ...draft, id: recordId })
         .select()
         .single();
 
       if (error) {
+        // A concurrent retry may have won the insert race, or the previous request
+        // may have committed while its response was lost. Confirm by the stable ID.
+        if (error.code === '23505') {
+          const { data: committed, error: confirmError } = await supabase
+            .from('whiskies')
+            .select()
+            .eq('id', recordId)
+            .eq('user_id', userId)
+            .maybeSingle();
+          if (!confirmError && committed) {
+            setWhiskies((prev) => prev.some((item) => item.id === recordId) ? prev : [committed as WhiskyRecord, ...prev]);
+            return;
+          }
+        }
         throw new WhiskySaveError(
           'Supabase whiskies 資料庫 INSERT',
           error.message,
@@ -314,9 +347,7 @@ export function WhiskyLibraryApp({
       if (!data) {
         throw new WhiskySaveError('Supabase whiskies 資料庫 INSERT', '資料庫未回傳新增紀錄。');
       }
-      if (data) {
-        setWhiskies((prev) => [data as WhiskyRecord, ...prev]);
-      }
+      setWhiskies((prev) => prev.some((item) => item.id === recordId) ? prev : [data as WhiskyRecord, ...prev]);
     },
     [mode, persistDemo]
   );

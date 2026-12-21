@@ -31,7 +31,7 @@ type BottleEntry = {
   uploadedPaths?: string[];
 };
 
-type SaveWhisky = (record: Omit<WhiskyRecord, 'id' | 'created_at'>) => Promise<void>;
+type SaveWhisky = (record: Omit<WhiskyRecord, 'id' | 'created_at'>, requestId?: string) => Promise<void>;
 
 const DEFAULT_SCORES: WhiskyFlavorScores = { peat: 2.5, sherry: 3, oak: 3, floral: 3, spice: 3, body: 3 };
 
@@ -448,7 +448,7 @@ bottle_name, bottle_en, group_index, photo_indices, position_label, distillery, 
             approx_lat: null,
             approx_lng: null,
             ai_raw_data: item as unknown as Record<string, unknown>,
-          });
+          }, entry.id);
           setEntries(current => current.map(candidate => candidate.id === entry.id
             ? { ...candidate, status: 'saved', uploadedPhotos: undefined, uploadedPaths: undefined, error: undefined }
             : candidate));
