@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from 'next';
-import { Cormorant_Garamond, Inter, Noto_Serif_TC } from 'next/font/google';
+import { Cormorant_Garamond, Inter } from 'next/font/google';
 import { LangProvider } from '@/components/LangProvider';
 import './globals.css';
 
@@ -7,13 +7,6 @@ const cormorant = Cormorant_Garamond({
   subsets: ['latin'],
   weight: ['600', '700'],
   variable: '--font-cormorant',
-  display: 'swap',
-});
-
-const notoSerifTc = Noto_Serif_TC({
-  subsets: ['latin'],
-  weight: ['500', '700'],
-  variable: '--font-noto-serif-tc',
   display: 'swap',
 });
 
@@ -50,7 +43,7 @@ export default function RootLayout({
   return (
     <html
       lang="zh-Hant"
-      className={`${cormorant.variable} ${notoSerifTc.variable} ${inter.variable}`}
+      className={`${cormorant.variable} ${inter.variable}`}
     >
       <body className="font-sans bg-canvas text-ink min-h-screen selection:bg-amberBrand/20 selection:text-caskDeep">
         <LangProvider>{children}</LangProvider>
