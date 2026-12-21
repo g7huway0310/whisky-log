@@ -3,7 +3,6 @@
 import dynamic from 'next/dynamic';
 import { useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react';
 import {
-  Compass,
   Search,
   Heart,
   X,
@@ -13,13 +12,13 @@ import {
   Plus,
   Home,
   UserRound,
-  BookOpen,
   MapPinned,
   Wine,
   Languages,
   LogOut,
   QrCode,
-} from 'lucide-react';import { createClient } from '@/lib/supabase/client';
+} from 'lucide-react';
+import { createClient } from '@/lib/supabase/client';
 import { deleteWhiskyPhotos } from '@/lib/photoStorage';
 import { ensureWhiskySession, WhiskySaveError } from '@/lib/whiskySaveErrors';
 import { formatDistanceLabel, loadCheersProfile } from '@/lib/cheersUtils';
@@ -471,7 +470,7 @@ export function WhiskyLibraryApp({
                 ) : (
                   <div className="flex h-[62px] flex-col justify-center">
                     <p className="text-[10px] text-[#806A58]">{lang === 'zh' ? '你的代表風味' : 'Your signature notes'}</p>
-                    <p className="mt-1 text-sm font-bold text-[#432B1C]">橡木香草 <span className="font-medium text-[#806A58]">3.9</span><span className="mx-2 text-[#B9A997]">·</span>花果蜜甜 <span className="font-medium text-[#806A58]">3.7</span></p>
+                    <p className="mt-1 text-sm font-bold text-[#432B1C]">橡木香草 <span className="font-medium text-[#806A58]">{(whiskies.length ? whiskies.reduce((sum, whisky) => sum + Number(whisky.flavor_scores?.oak ?? 3), 0) / whiskies.length : 3).toFixed(1)}</span><span className="mx-2 text-[#B9A997]">·</span>花果蜜甜 <span className="font-medium text-[#806A58]">{(whiskies.length ? whiskies.reduce((sum, whisky) => sum + Number(whisky.flavor_scores?.floral ?? 3), 0) / whiskies.length : 3).toFixed(1)}</span></p>
                   </div>
                 )}
               </div>
@@ -531,7 +530,7 @@ export function WhiskyLibraryApp({
           </>
         )}
 
-        {activeTab === 'profile' && <MyProfileView whiskies={whiskies} userEmail={userEmail} onSelectWhisky={setSelectedWhisky} onOpenRecap={() => setActiveTab('profile')} />}
+        {activeTab === 'profile' && <MyProfileView whiskies={whiskies} userEmail={userEmail} onSelectWhisky={setSelectedWhisky} />}
 
         {/* TAB 3: ATLAS MAP */}
         {activeTab === 'atlas' && (
