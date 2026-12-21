@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Loader2, Plus, Trash2, Upload, Sparkles } from 'lucide-react';
 import { compressWhiskyImage, type CompressedImage } from '@/lib/imageUtils';
 import { getCachedWhiskyScan, hashWhiskyBottle, setCachedWhiskyScan } from '@/lib/whiskyScanCache';
+import { blobToDataUrl, loadWhiskyBatchDraft, saveWhiskyBatchDraft, type WhiskyBatchDraftEntry } from '@/lib/whiskyBatchDraft';
 import { extractPhotoExif } from '@/lib/exifUtils';
 import { uploadWhiskyPhoto } from '@/lib/photoStorage';
 import { normalizeCountryCode } from '@/lib/whiskyRegions';
@@ -97,6 +98,8 @@ interface Props {
 export default function WhiskyBatchScanWorkspace({ userId, lang, onSaveWhisky, onClose, onBack }: Props) {
   const isZh = lang === 'zh';
   const [entries, setEntries] = useState<BottleEntry[]>([]);
+  const [draftReady, setDraftReady] = useState(false);
+  const [restoringDraft, setRestoringDraft] = useState(false);
   const [loadingPhotos, setLoadingPhotos] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -106,6 +109,39 @@ export default function WhiskyBatchScanWorkspace({ userId, lang, onSaveWhisky, o
   const frontInput = useRef<HTMLInputElement>(null);
   const backInput = useRef<HTMLInputElement>(null);
 
+  useEffect(() => {
+    let active = true;
+    setRestoringDraft(true);
+    void loadWhiskyBatchDraft(userId).then(async draft => {
+      if (!active || !draft.length) return;
+      const restored = await Promise.all(draft.filter(entry => entry.status !== 'saved').map(async entry => {
+        const frontDataUrl = await blobToDataUrl(entry.frontBlob);
+        const front: CompressedImage = { blob: entry.frontBlob, dataUrl: frontDataUrl, base64: frontDataUrl.split(',')[1] || '', mimeType: entry.frontBlob.type || 'image/jpeg', storageExt: entry.frontBlob.type === 'image/webp' ? 'webp' : 'jpg', width: 0, height: 0 };
+        let back: CompressedImage | undefined;
+        if (entry.backBlob) {
+          const backDataUrl = await blobToDataUrl(entry.backBlob);
+          back = { blob: entry.backBlob, dataUrl: backDataUrl, base64: backDataUrl.split(',')[1] || '', mimeType: entry.backBlob.type || 'image/jpeg', storageExt: entry.backBlob.type === 'image/webp' ? 'webp' : 'jpg', width: 0, height: 0 };
+        }
+        return { id: entry.id, front, frontName: entry.frontName, back, backName: entry.backName, drankAt: entry.drankAt, dateSource: entry.dateSource, drankLat: entry.drankLat, drankLng: entry.drankLng, status: entry.status, selected: entry.selected, result: entry.result, error: entry.error } as BottleEntry;
+      }));
+      if (!active) return;
+      setEntries(restored);
+      if (restored.length) setNotice('已從本機草稿恢復 ' + restored.length + ' 支未入庫酒款；照片與辨識結果均已保留。');
+    }).catch(() => { if (active) setNotice('本機草稿暫時無法讀取，仍可正常新增照片與辨識。'); }).finally(() => {
+      if (active) { setDraftReady(true); setRestoringDraft(false); }
+    });
+    return () => { active = false; };
+  }, [userId]);
+
+  useEffect(() => {
+    if (!draftReady) return;
+    const draft: WhiskyBatchDraftEntry[] = entries.filter(entry => entry.status !== 'saved').map(entry => ({
+      id: entry.id, frontBlob: entry.front.blob, frontName: entry.frontName, backBlob: entry.back?.blob, backName: entry.backName,
+      drankAt: entry.drankAt, dateSource: entry.dateSource, drankLat: entry.drankLat, drankLng: entry.drankLng,
+      status: entry.status === 'scanning' ? 'ready' : entry.status, selected: entry.selected, result: entry.result, error: entry.error,
+    }));
+    void saveWhiskyBatchDraft(userId, draft).catch(() => setNotice('本機草稿儲存失敗；請先不要關閉此工作台，以免未入庫資料遺失。'));
+  }, [entries, userId, draftReady]);
   const pendingEntries = useMemo(() => entries.filter(entry => entry.status !== 'saved'), [entries]);
   const [photoFiles, setPhotoFiles] = useState<File[]>([]);
   useEffect(() => {
@@ -432,13 +468,15 @@ bottle_name, bottle_en, group_index, photo_indices, position_label, distillery, 
       <div className="grid grid-cols-2 gap-2">
         <input ref={frontInput} type="file" accept="image/*" multiple className="hidden" onChange={event => void addFrontPhotos(event.target.files)} />
         <input ref={backInput} type="file" accept="image/*" multiple className="hidden" onChange={event => void addBackPhotos(event.target.files)} />
-        <button type="button" onClick={() => frontInput.current?.click()} disabled={loadingPhotos || entries.length >= 5} className="min-h-11 rounded-xl border border-dashed border-amberBrand/50 bg-amberBrand/5 px-2 text-xs font-semibold text-amberBrand disabled:opacity-40">
+        <button type="button" onClick={() => frontInput.current?.click()} disabled={loadingPhotos || !draftReady || entries.length >= 5} className="min-h-11 rounded-xl border border-dashed border-amberBrand/50 bg-amberBrand/5 px-2 text-xs font-semibold text-amberBrand disabled:opacity-40">
           <Upload className="mr-1 inline h-4 w-4" />選擇正標照片（最多 5 張）
         </button>
-        <button type="button" onClick={() => backInput.current?.click()} disabled={loadingPhotos || entries.length === 0 || entries.every(entry => entry.back)} className="min-h-11 rounded-xl border border-dashed border-line bg-white px-2 text-xs font-semibold text-ink disabled:opacity-40">
+        <button type="button" onClick={() => backInput.current?.click()} disabled={loadingPhotos || !draftReady || entries.length === 0 || entries.every(entry => entry.back)} className="min-h-11 rounded-xl border border-dashed border-line bg-white px-2 text-xs font-semibold text-ink disabled:opacity-40">
           <Plus className="mr-1 inline h-4 w-4" />依序加入背標照片
         </button>
       </div>
+
+      {(restoringDraft || !draftReady) && <div className="flex items-center gap-2 text-xs text-ash"><Loader2 className="h-4 w-4 animate-spin" />正在恢復本機批次草稿…</div>}
 
       {loadingPhotos && <div className="flex items-center gap-2 text-xs text-ash"><Loader2 className="h-4 w-4 animate-spin" />正在壓縮及讀取照片…</div>}
 
@@ -478,7 +516,7 @@ bottle_name, bottle_en, group_index, photo_indices, position_label, distillery, 
         ))}
       </div>}
 
-      {entries.length > 0 && <button type="button" onClick={() => void runScan()} disabled={scanning || loadingPhotos || saving || pendingEntries.length === 0} className="w-full min-h-12 rounded-xl bg-caskDeep text-sm font-bold text-[#F8EFE4] disabled:opacity-40">
+      {entries.length > 0 && <button type="button" onClick={() => void runScan()} disabled={scanning || loadingPhotos || saving || !draftReady || pendingEntries.length === 0} className="w-full min-h-12 rounded-xl bg-caskDeep text-sm font-bold text-[#F8EFE4] disabled:opacity-40">
         {scanning ? <><Loader2 className="mr-2 inline h-4 w-4 animate-spin" />AI 正在辨識整批酒標…</> : <><Sparkles className="mr-2 inline h-4 w-4" />開始批次 AI 辨識（1 次請求）</>}
       </button>}
 
