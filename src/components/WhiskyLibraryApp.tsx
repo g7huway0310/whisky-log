@@ -3,19 +3,23 @@
 import dynamic from 'next/dynamic';
 import { useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react';
 import {
-  Camera,
   Compass,
-  Clock,
-  BookMarked,
   Search,
   Heart,
-  LogOut,
   X,
   RotateCcw,
   Sparkles,
+  Settings,
+  Plus,
+  Home,
+  UserRound,
+  BookOpen,
+  MapPinned,
+  Wine,
+  Languages,
+  LogOut,
   QrCode,
-} from 'lucide-react';
-import { createClient } from '@/lib/supabase/client';
+} from 'lucide-react';import { createClient } from '@/lib/supabase/client';
 import { deleteWhiskyPhotos } from '@/lib/photoStorage';
 import { ensureWhiskySession, WhiskySaveError } from '@/lib/whiskySaveErrors';
 import { formatDistanceLabel, loadCheersProfile } from '@/lib/cheersUtils';
@@ -25,21 +29,9 @@ import { formatStyleTag, isHighballWhisky } from '@/lib/whiskyTags';
 import { DEMO_WHISKIES } from '@/lib/demoWhiskies';
 import { BrandLogo } from '@/components/BrandLogo';
 import { useLang } from '@/components/LangProvider';
-import { TasteProfileCard } from '@/components/TasteProfileCard';
+import { MyProfileView } from '@/components/MyProfileView';
 import { WhiskyCard } from '@/components/WhiskyCard';
 import type { CountryCode, WhiskyCheer, WhiskyRecord } from '@/types/whisky';
-
-// Dynamic code-splitting: keep Scotland SVG paths, exifr, Canvas share card & modals out of initial `/` JS bundle
-const TimelineView = dynamic(
-  () => import('@/components/TimelineView').then((m) => m.TimelineView),
-  {
-    loading: () => (
-      <div className="rounded-[24px] bg-surface border border-line p-10 text-center text-xs text-ash animate-pulse">
-        Loading timeline…
-      </div>
-    ),
-  }
-);
 
 const WhiskyAtlasMap = dynamic(
   () => import('@/components/WhiskyAtlasMap').then((m) => m.WhiskyAtlasMap),
@@ -87,7 +79,7 @@ interface WhiskyLibraryAppProps {
   initialWhiskies: WhiskyRecord[];
 }
 
-type ActiveTab = 'library' | 'timeline' | 'atlas' | 'cheers';
+type ActiveTab = 'library' | 'atlas' | 'cheers' | 'profile';
 
 const DEMO_STORAGE_KEY = 'whiskylog_demo_records_v1';
 
@@ -102,6 +94,9 @@ export function WhiskyLibraryApp({
 
   const [whiskies, setWhiskies] = useState<WhiskyRecord[]>(initialWhiskies);
   const [activeTab, setActiveTab] = useState<ActiveTab>('library');
+  const [showSettings, setShowSettings] = useState(false);
+  const [showSearch, setShowSearch] = useState(false);
+  const [summaryPage, setSummaryPage] = useState(0);
   const [search, setSearch] = useState('');
   const deferredSearch = useDeferredValue(search);
   const [favOnly, setFavOnly] = useState(false);
@@ -411,9 +406,6 @@ export function WhiskyLibraryApp({
   const preloadAtlas = () => {
     void import('@/components/WhiskyAtlasMap');
   };
-  const preloadTimeline = () => {
-    void import('@/components/TimelineView');
-  };
   const preloadScan = () => {
     void import('@/components/ScanModal');
   };
@@ -422,58 +414,19 @@ export function WhiskyLibraryApp({
   };
 
   return (
-    <div className="min-h-screen bg-canvas pb-28">
-      {/* Top Minimal Editorial Header */}
-      <header className="sticky top-0 z-30 bg-canvas/90 backdrop-blur-md border-b border-line/80">
-        <div className="max-w-3xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
+    <div className="min-h-screen bg-canvas pb-[calc(112px+env(safe-area-inset-bottom))]">
+      <header className="sticky top-0 z-30 bg-canvas/90 backdrop-blur-xl">
+        <div className="mx-auto flex h-[58px] max-w-3xl items-center justify-between px-4 sm:px-6">
+          <div className="flex min-w-0 items-center gap-3">
             <BrandLogo size="md" />
-            <span className="hidden sm:inline-block text-xs text-ash bg-tagBg px-2.5 py-1 rounded-full tabular">
-              {copy.bottlesCount(whiskies.length)}
-            </span>
+            <span className="hidden text-[10px] text-ash sm:inline">{copy.bottlesCount(whiskies.length)}</span>
           </div>
-
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => setShowInviteModal(true)}
-              title={lang === 'zh' ? '我的乾杯邀請卡' : 'My Invite Card'}
-              className="text-xs font-semibold px-3 py-1.5 rounded-full bg-amberBrand/10 border border-amberBrand/30 text-amberBrand hover:bg-amberBrand hover:text-white inline-flex items-center gap-1 transition"
-            >
-              <QrCode className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">{lang === 'zh' ? '邀請卡' : 'Invite'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={toggleLang}
-              className="text-xs font-semibold px-3 py-1.5 rounded-full bg-surface border border-line text-ink hover:border-amberBrand transition"
-            >
-              {lang === 'zh' ? 'EN' : '繁中'}
-            </button>
-
-            {mode === 'demo' ? (
-              <button
-                type="button"
-                onClick={resetDemo}
-                title={lang === 'zh' ? '重設範例酒單' : 'Reset demo cabinet'}
-                className="p-2 rounded-full bg-surface border border-line text-ash hover:text-amberBrand transition"
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={handleSignOut}
-                title={userEmail || copy.signOut}
-                className="text-xs px-3 py-1.5 rounded-full bg-surface border border-line text-ash hover:text-copper inline-flex items-center gap-1 transition"
-              >
-                <LogOut className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">{copy.signOut}</span>
-              </button>
-            )}
+          <div className="flex items-center gap-1">
+            <button type="button" onClick={() => setShowSearch((value) => !value)} aria-label="搜尋" className="flex h-9 w-9 items-center justify-center rounded-full text-ink/75 transition hover:bg-[#EDE5DB]"><Search className="h-[18px] w-[18px]" /></button>
+            <button type="button" onClick={() => setShowSettings(true)} aria-label="設定" className="flex h-9 w-9 items-center justify-center rounded-full text-ink/75 transition hover:bg-[#EDE5DB]"><Settings className="h-[18px] w-[18px]" /></button>
           </div>
         </div>
+        {showSearch && <div className="mx-auto max-w-3xl px-4 pb-3 sm:px-6"><div className="relative"><Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ash" /><input autoFocus value={search} onChange={(event) => setSearch(event.target.value)} placeholder={lang === 'zh' ? '搜尋酒名、酒廠、產區或風味…' : 'Search bottle, distillery, region or flavor…'} className="h-10 w-full rounded-full bg-[#EEE7DE] pl-10 pr-10 text-sm text-ink outline-none placeholder:text-ash/80 focus:ring-1 focus:ring-[#8A6245]" /><button type="button" onClick={() => { setSearch(''); setShowSearch(false); }} className="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full text-ash"><X className="h-4 w-4" /></button></div></div>}
       </header>
 
       {/* Main Column */}
@@ -505,139 +458,36 @@ export function WhiskyLibraryApp({
         {/* TAB 1: LIBRARY */}
         {activeTab === 'library' && (
           <>
-            <TasteProfileCard whiskies={whiskies} />
-
-            {/* Search & Quick Filters */}
-            <section className="space-y-2.5">
-              <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
-                <div className="relative flex-1 min-w-[200px]">
-                  <Search className="w-4 h-4 text-ash absolute left-3.5 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="text"
-                    value={search}
-                    onChange={(e) => setSearch(e.target.value)}
-                    placeholder={copy.searchPlaceholder}
-                    className="w-full pl-10 pr-8 py-2.5 rounded-2xl bg-surface border border-line text-sm text-ink placeholder:text-ash/70 focus:outline-none focus:border-amberBrand"
-                  />
-                  {search && (
-                    <button
-                      type="button"
-                      onClick={() => setSearch('')}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-ash hover:text-ink"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-                </div>
-
-                <div className="flex items-center gap-2 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => setHighballOnly((v) => !v)}
-                    className={`px-3.5 py-2.5 rounded-2xl border text-xs font-semibold inline-flex items-center gap-1 transition ${
-                      highballOnly
-                        ? 'bg-[#D97706] text-white border-[#D97706] shadow-sm'
-                        : 'bg-surface border-line text-ink hover:border-[#D97706]/60'
-                    }`}
-                  >
-                    🫧 Highball
-                    {highballCount > 0 && (
-                      <span
-                        className={`tabular text-[10px] px-1.5 py-0.5 rounded-full ${
-                          highballOnly ? 'bg-white/20 text-white' : 'bg-[#FEF3C7] text-[#92400E]'
-                        }`}
-                      >
-                        {highballCount}
-                      </span>
-                    )}
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setFavOnly((v) => !v)}
-                    className={`px-3.5 py-2.5 rounded-2xl border text-xs font-semibold inline-flex items-center gap-1.5 transition ${
-                      favOnly
-                        ? 'bg-copper text-white border-copper'
-                        : 'bg-surface border-line text-ink hover:border-copper/50'
-                    }`}
-                  >
-                    <Heart className={`w-3.5 h-3.5 ${favOnly ? 'fill-current' : ''}`} />
-                    {copy.favOnly}
-                  </button>
-                </div>
-              </div>
-
-              {/* Highball Collection Banner when active */}
-              {highballOnly && (
-                <div className="rounded-2xl bg-gradient-to-r from-[#FFFBEB] to-[#FEF3C7]/70 border border-[#FDE68A] px-4 py-3 flex items-center justify-between gap-3">
-                  <div>
-                    <div className="text-xs font-bold text-[#92400E]">
-                      🫧 {lang === 'zh' ? '適合 Highball 威士忌精選' : 'Highball-Friendly Selection'}
+            <section className="relative overflow-hidden rounded-[22px] bg-[#EDE4D8] px-4 py-3.5">
+              <div className="min-h-[62px]">
+                {summaryPage === 0 ? (
+                  <div className="flex items-center gap-4">
+                    <div className="relative flex h-[58px] w-[58px] shrink-0 items-center justify-center rounded-full border-[5px] border-[#D3C2AF]">
+                      <svg viewBox="0 0 58 58" className="absolute inset-[-5px] h-[58px] w-[58px] -rotate-90"><circle cx="29" cy="29" r="24" fill="none" stroke="#68442D" strokeWidth="5" strokeDasharray={`${Math.min(1, whiskies.filter((w) => (w.drank_at || '').slice(0, 7) === new Date().toISOString().slice(0, 7)).length / 10) * 151} 151`} strokeLinecap="round" /></svg>
+                      <span className="text-xs font-bold tabular-nums text-[#4A2D1C]">{Math.min(10, whiskies.filter((w) => (w.drank_at || '').slice(0, 7) === new Date().toISOString().slice(0, 7)).length)}/10</span>
                     </div>
-                    <p className="text-[11px] text-[#92400E]/85 mt-0.5">
-                      {lang === 'zh'
-                        ? '點進任一酒款可查看依六維雷達推薦的黃金氣泡比例與點綴建議。'
-                        : 'Open any dram for a radar-tailored Highball ratio & garnish recipe.'}
-                    </p>
+                    <div><p className="text-[10px] text-[#806A58]">{lang === 'zh' ? '本月品飲目標' : 'Monthly tasting goal'}</p><p className="mt-0.5 text-sm font-bold text-[#432B1C]">{whiskies.filter((w) => (w.drank_at || '').slice(0, 7) === new Date().toISOString().slice(0, 7)).length} / 10 {lang === 'zh' ? '杯' : 'drams'}</p></div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setHighballOnly(false)}
-                    className="text-xs text-[#92400E] hover:text-[#78350F] p-1"
-                    aria-label="Clear Highball filter"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                </div>
-              )}
-
-              {/* Country Pills */}
-              <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
-                <button
-                  type="button"
-                  onClick={() => setCountryFilter('ALL')}
-                  className={`text-xs px-3 py-1.5 rounded-full font-medium whitespace-nowrap transition ${
-                    countryFilter === 'ALL'
-                      ? 'bg-caskDeep text-[#F8EFE4]'
-                      : 'bg-surface border border-line text-ash hover:text-ink'
-                  }`}
-                >
-                  {copy.allCountries} ({whiskies.length})
-                </button>
-                {availableCountries.map((c) => (
-                  <button
-                    key={c.code}
-                    type="button"
-                    onClick={() => setCountryFilter(c.code)}
-                    className={`text-xs px-3 py-1.5 rounded-full font-medium whitespace-nowrap transition ${
-                      countryFilter === c.code
-                        ? 'bg-caskDeep text-[#F8EFE4]'
-                        : 'bg-surface border border-line text-ash hover:text-ink'
-                    }`}
-                  >
-                    {c.flag} {lang === 'en' ? c.en : c.zh} ({c.count})
-                  </button>
-                ))}
+                ) : (
+                  <div className="flex h-[62px] flex-col justify-center">
+                    <p className="text-[10px] text-[#806A58]">{lang === 'zh' ? '你的代表風味' : 'Your signature notes'}</p>
+                    <p className="mt-1 text-sm font-bold text-[#432B1C]">橡木香草 <span className="font-medium text-[#806A58]">3.9</span><span className="mx-2 text-[#B9A997]">·</span>花果蜜甜 <span className="font-medium text-[#806A58]">3.7</span></p>
+                  </div>
+                )}
               </div>
-
-              {/* Active Style Tag Filter Chip */}
-              {styleTagFilter && (
-                <div className="flex items-center gap-2">
-                  <span className="text-xs text-ash">
-                    {lang === 'zh' ? '風格篩選：' : 'Filtered by style:'}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setStyleTagFilter(null)}
-                    className="inline-flex items-center gap-1 text-xs px-2.5 py-1 rounded-full bg-amberBrand text-white font-semibold"
-                  >
-                    #{formatStyleTag(styleTagFilter, lang)}
-                    <X className="w-3 h-3" />
-                  </button>
-                </div>
-              )}
+              <div className="mt-2 flex items-center justify-center gap-1.5"><button type="button" onClick={() => setSummaryPage(0)} aria-label="摘要一" className={`h-1.5 rounded-full transition-all ${summaryPage === 0 ? 'w-4 bg-[#68442D]' : 'w-1.5 bg-[#B9A997]'}`} /><button type="button" onClick={() => setSummaryPage(1)} aria-label="摘要二" className={`h-1.5 rounded-full transition-all ${summaryPage === 1 ? 'w-4 bg-[#68442D]' : 'w-1.5 bg-[#B9A997]'}`} /></div>
             </section>
 
+            <section className="-mx-4 overflow-x-auto px-4 no-scrollbar sm:mx-0 sm:px-0">
+              <div className="flex w-max items-center gap-2">
+                <button type="button" onClick={() => { setFavOnly(false); setHighballOnly(false); setCountryFilter('ALL'); }} className={`rounded-full px-3.5 py-2 text-[11px] font-semibold ${!favOnly && !highballOnly && countryFilter === 'ALL' ? 'bg-[#4A2D1C] text-[#F8EFE4]' : 'bg-[#EDE5DB] text-[#705C4A]'}`}>{lang === 'zh' ? '全部' : 'All'}</button>
+                <button type="button" onClick={() => setFavOnly((value) => !value)} className={`rounded-full px-3.5 py-2 text-[11px] font-semibold ${favOnly ? 'bg-[#4A2D1C] text-[#F8EFE4]' : 'bg-[#EDE5DB] text-[#705C4A]'}`}><Heart className="mr-1 inline h-3 w-3" />{lang === 'zh' ? '收藏' : 'Favorites'}</button>
+                <button type="button" onClick={() => setHighballOnly((value) => !value)} className={`rounded-full px-3.5 py-2 text-[11px] font-semibold ${highballOnly ? 'bg-[#4A2D1C] text-[#F8EFE4]' : 'bg-[#EDE5DB] text-[#705C4A]'}`}>Highball ({highballCount})</button>
+                {availableCountries.slice(0, 1).map((country) => <button key={country.code} type="button" onClick={() => setCountryFilter(country.code)} className={`rounded-full px-3.5 py-2 text-[11px] font-semibold ${countryFilter === country.code ? 'bg-[#4A2D1C] text-[#F8EFE4]' : 'bg-[#EDE5DB] text-[#705C4A]'}`}>{country.zh} ({country.count})</button>)}
+                <select value={countryFilter} onChange={(event) => setCountryFilter(event.target.value as CountryCode | 'ALL')} aria-label="依產國篩選" className="h-8 rounded-full bg-[#EDE5DB] px-3 text-[11px] font-semibold text-[#705C4A] outline-none"><option value="ALL">{lang === 'zh' ? '產國 ▾' : 'Country ▾'}</option>{availableCountries.map((country) => <option key={country.code} value={country.code}>{country.flag} {lang === 'en' ? country.en : country.zh} ({country.count})</option>)}</select>
+              </div>
+            </section>
+            {styleTagFilter && <button type="button" onClick={() => setStyleTagFilter(null)} className="text-[11px] text-[#8A6245]">#{formatStyleTag(styleTagFilter, lang)}　清除篩選 ×</button>}
             {/* Whisky Feed */}
             {filteredWhiskies.length === 0 ? (
               <div className="rounded-[24px] bg-surface border border-line p-10 text-center space-y-2">
@@ -666,7 +516,7 @@ export function WhiskyLibraryApp({
                 </p>
               </div>
             ) : (
-              <div className="space-y-4">
+              <div className="space-y-0">
                 {filteredWhiskies.map((whisky) => (
                   <WhiskyCard
                     key={whisky.id}
@@ -681,10 +531,7 @@ export function WhiskyLibraryApp({
           </>
         )}
 
-        {/* TAB 2: TIMELINE */}
-        {activeTab === 'timeline' && (
-          <TimelineView whiskies={whiskies} onSelect={setSelectedWhisky} />
-        )}
+        {activeTab === 'profile' && <MyProfileView whiskies={whiskies} userEmail={userEmail} onSelectWhisky={setSelectedWhisky} onOpenRecap={() => setActiveTab('profile')} />}
 
         {/* TAB 3: ATLAS MAP */}
         {activeTab === 'atlas' && (
@@ -705,84 +552,14 @@ export function WhiskyLibraryApp({
         )}
       </main>
 
-      {/* Bottom Floating Navigation Pill + Floating Camera FAB */}
-      <div className="fixed bottom-5 inset-x-0 z-40 pointer-events-none px-4">
-        <div className="max-w-lg mx-auto flex items-center justify-center gap-2.5 pointer-events-auto">
-          <nav
-            aria-label="Primary navigation"
-            className="flex items-center gap-0.5 sm:gap-1 p-1.5 rounded-full bg-surface/95 backdrop-blur-md border border-line shadow-[0_8px_30px_rgba(44,26,14,0.12)]"
-          >
-            <button
-              type="button"
-              onClick={() => setActiveTab('library')}
-              className={`px-3 sm:px-3.5 py-2 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 transition ${
-                activeTab === 'library'
-                  ? 'bg-caskDeep text-[#F8EFE4]'
-                  : 'text-ash hover:text-ink'
-              }`}
-            >
-              <BookMarked className="w-3.5 h-3.5" />
-              <span>{lang === 'zh' ? '圖鑑' : 'Library'}</span>
-            </button>
-            <button
-              type="button"
-              onMouseEnter={preloadTimeline}
-              onFocus={preloadTimeline}
-              onClick={() => setActiveTab('timeline')}
-              className={`px-3 sm:px-3.5 py-2 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 transition ${
-                activeTab === 'timeline'
-                  ? 'bg-caskDeep text-[#F8EFE4]'
-                  : 'text-ash hover:text-ink'
-              }`}
-            >
-              <Clock className="w-3.5 h-3.5" />
-              {copy.tabTimeline}
-            </button>
-            <button
-              type="button"
-              onMouseEnter={preloadAtlas}
-              onFocus={preloadAtlas}
-              onClick={() => setActiveTab('atlas')}
-              className={`px-3 sm:px-3.5 py-2 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 transition ${
-                activeTab === 'atlas'
-                  ? 'bg-caskDeep text-[#F8EFE4]'
-                  : 'text-ash hover:text-ink'
-              }`}
-            >
-              <Compass className="w-3.5 h-3.5" />
-              {lang === 'zh' ? '地圖' : 'Atlas'}
-            </button>
-            <button
-              type="button"
-              onMouseEnter={preloadCheers}
-              onFocus={preloadCheers}
-              onClick={() => setActiveTab('cheers')}
-              className={`relative px-3 sm:px-3.5 py-2 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 transition ${
-                activeTab === 'cheers'
-                  ? 'bg-caskDeep text-[#F8EFE4]'
-                  : 'text-ash hover:text-ink'
-              }`}
-            >
-              <Sparkles className="w-3.5 h-3.5" />
-              {lang === 'zh' ? '乾杯' : 'Cheers'}
-              {incomingCheersCount > 0 && activeTab !== 'cheers' && (
-                <span className="w-2 h-2 rounded-full bg-copper absolute top-1.5 right-1.5" />
-              )}
-            </button>
-          </nav>
-
-          {/* Floating Cask Amber Camera FAB */}
-          <button
-            type="button"
-            onMouseEnter={preloadScan}
-            onFocus={preloadScan}
-            onClick={() => setShowScanModal(true)}
-            aria-label={copy.scanBottle}
-            className="w-12 h-12 rounded-full bg-amberBrand hover:bg-[#7A3B10] text-white shadow-[0_8px_24px_rgba(139,69,19,0.38)] transition-transform active:scale-95 flex items-center justify-center shrink-0"
-          >
-            <Camera className="w-5 h-5" />
-          </button>
-        </div>
+      <div className="pointer-events-none fixed inset-x-0 bottom-0 z-40 px-3 pb-[max(12px,env(safe-area-inset-bottom))]">
+        <nav aria-label="主要導覽" className="pointer-events-auto mx-auto grid h-[66px] max-w-[430px] grid-cols-5 items-center rounded-full border border-white/70 bg-[#F8F4EE]/90 px-2 shadow-[0_8px_30px_rgba(55,35,22,0.16)] backdrop-blur-2xl">
+          <button type="button" onClick={() => setActiveTab('library')} className={`flex flex-col items-center justify-center gap-1 text-[9px] font-semibold ${activeTab === 'library' ? 'text-[#4A2D1C]' : 'text-[#988675]'}`}><Home className="h-[18px] w-[18px]" /><span>{lang === 'zh' ? '首頁' : 'Home'}</span></button>
+          <button type="button" onMouseEnter={preloadAtlas} onFocus={preloadAtlas} onClick={() => setActiveTab('atlas')} className={`flex flex-col items-center justify-center gap-1 text-[9px] font-semibold ${activeTab === 'atlas' ? 'text-[#4A2D1C]' : 'text-[#988675]'}`}><MapPinned className="h-[18px] w-[18px]" /><span>{lang === 'zh' ? '地圖' : 'Map'}</span></button>
+          <button type="button" onMouseEnter={preloadScan} onFocus={preloadScan} onClick={() => setShowScanModal(true)} aria-label="新增品飲紀錄" className="mx-auto flex h-[48px] w-[48px] -translate-y-2 items-center justify-center rounded-full bg-[#4A2D1C] text-[#F8EFE4] shadow-[0_5px_16px_rgba(74,45,28,0.3)] transition-transform active:scale-95"><Plus className="h-6 w-6" /></button>
+          <button type="button" onMouseEnter={preloadCheers} onFocus={preloadCheers} onClick={() => setActiveTab('cheers')} className={`relative flex flex-col items-center justify-center gap-1 text-[9px] font-semibold ${activeTab === 'cheers' ? 'text-[#4A2D1C]' : 'text-[#988675]'}`}><Sparkles className="h-[18px] w-[18px]" /><span>{lang === 'zh' ? '乾杯' : 'Cheers'}</span>{incomingCheersCount > 0 && activeTab !== 'cheers' && <span className="absolute right-5 top-0 h-1.5 w-1.5 rounded-full bg-[#C35D3D]" />}</button>
+          <button type="button" onClick={() => setActiveTab('profile')} className={`flex flex-col items-center justify-center gap-1 text-[9px] font-semibold ${activeTab === 'profile' ? 'text-[#4A2D1C]' : 'text-[#988675]'}`}><UserRound className="h-[18px] w-[18px]" /><span>{lang === 'zh' ? '我的' : 'You'}</span></button>
+        </nav>
       </div>
 
       {/* Modals (dynamically loaded on demand) */}
@@ -804,6 +581,19 @@ export function WhiskyLibraryApp({
           onClose={() => setShowScanModal(false)}
           onSaveWhisky={handleSaveNewWhisky}
         />
+      )}
+
+      {showSettings && (
+        <div className="fixed inset-0 z-[70] flex items-end justify-center bg-ink/35 p-3 backdrop-blur-sm sm:items-center" onClick={() => setShowSettings(false)}>
+          <section role="dialog" aria-modal="true" aria-label="設定" onClick={(event) => event.stopPropagation()} className="w-full max-w-md space-y-1 rounded-[26px] bg-[#F8F4EE] p-5 pb-[max(20px,env(safe-area-inset-bottom))] shadow-2xl">
+            <div className="mb-3 flex items-center justify-between"><h2 className="font-serif text-lg font-bold text-ink">{lang === 'zh' ? '設定' : 'Settings'}</h2><button type="button" onClick={() => setShowSettings(false)} className="flex h-9 w-9 items-center justify-center rounded-full bg-[#EDE5DB] text-ash"><X className="h-4 w-4" /></button></div>
+            <button type="button" onClick={() => { toggleLang(); }} className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left text-sm text-ink hover:bg-[#EEE6DC]"><Languages className="h-4 w-4 text-[#806047]" />{lang === 'zh' ? '語言切換　English' : 'Language　繁體中文'}</button>
+            <button type="button" onClick={() => { setShowSettings(false); setShowInviteModal(true); }} className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left text-sm text-ink hover:bg-[#EEE6DC]"><QrCode className="h-4 w-4 text-[#806047]" />{lang === 'zh' ? '乾杯邀請卡' : 'Invite card'}</button>
+            {mode === 'demo' && <button type="button" onClick={() => { resetDemo(); setShowSettings(false); }} className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left text-sm text-ink hover:bg-[#EEE6DC]"><RotateCcw className="h-4 w-4 text-[#806047]" />{lang === 'zh' ? '重設展示資料' : 'Reset demo data'}</button>}
+            {mode === 'cloud' && <button type="button" onClick={handleSignOut} className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left text-sm text-[#9B4A2D] hover:bg-[#F0E4D9]"><LogOut className="h-4 w-4" />{copy.signOut}</button>}
+            {userEmail?.trim().toLowerCase() === 'g7huway0310@gmail.com' && <a href="/admin/usage" className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-sm text-ink hover:bg-[#EEE6DC]"><Wine className="h-4 w-4 text-[#806047]" />AI 使用量管理</a>}
+          </section>
+        </div>
       )}
 
       {showInviteModal && (
