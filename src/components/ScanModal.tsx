@@ -192,6 +192,9 @@ bottle_name、bottle_en、distillery、distillery_en、bottler、distillery_city
 
       if (target === 'front') {
         setFrontImg(compressed);
+        setAdditionalImgs([]);
+        setScanItems([]);
+        setSavedScanIndexes([]);
         const exif = await extractPhotoExif(file);
         if (exif.takenAtIso) {
           setDrankAt(exif.takenAtIso.slice(0, 10));
@@ -213,6 +216,8 @@ bottle_name、bottle_en、distillery、distillery_en、bottler、distillery_city
         }
       } else {
         setBackImg(compressed);
+        setScanItems([]);
+        setSavedScanIndexes([]);
       }
     } catch {
       setError(lang === 'zh' ? '圖片讀取失敗，請換一張照片重試。' : 'Failed to process image.');
@@ -728,7 +733,7 @@ bottle_name、bottle_en、distillery、distillery_en、bottler、distillery_city
 
               {frontImg && (
                 <>
-                {additionalImgs.length > 0 && <p className="text-[11px] text-ash">已選取 {additionalImgs.length + 1 + (backImg ? 1 : 0)} 張照片；AI 將自動判斷正背標配對與不同酒款。</p>}
+                {(additionalImgs.length > 0 || backImg) && <div className="flex items-center justify-between gap-2 text-[11px] text-ash"><span>已選取 {additionalImgs.length + 1 + (backImg ? 1 : 0)} 張照片；AI 將自動判斷正背標配對與不同酒款。</span><button type="button" onClick={() => { setFrontImg(null); setAdditionalImgs([]); setBackImg(null); setScanItems([]); setSavedScanIndexes([]); setActiveIdx(0); }} className="shrink-0 rounded-lg border border-line bg-white px-2 py-1 font-semibold text-ash">移除全部照片</button></div>}
                 <GeminiRescuePanel
                   files={rescueFiles}
                   prompt={rescuePrompt}
