@@ -23,7 +23,7 @@ import { deleteWhiskyPhotos } from '@/lib/photoStorage';
 import { ensureWhiskySession, WhiskySaveError } from '@/lib/whiskySaveErrors';
 import { formatDistanceLabel, loadCheersProfile } from '@/lib/cheersUtils';
 import { UI_COPY } from '@/lib/i18n';
-import { WHISKY_COUNTRIES } from '@/lib/whiskyRegions';
+import { formatRegionLabel, WHISKY_COUNTRIES } from '@/lib/whiskyRegions';
 import { formatStyleTag, isHighballWhisky } from '@/lib/whiskyTags';
 import { DEMO_WHISKIES } from '@/lib/demoWhiskies';
 import { BrandLogo } from '@/components/BrandLogo';
@@ -213,36 +213,47 @@ export function WhiskyLibraryApp({
     [whiskies]
   );
 
+  const whiskySearchIndex = useMemo(() => {
+    const normalize = (value: unknown) => String(value ?? '').normalize('NFKC').toLocaleLowerCase().replace(/[\s\u3000]+/gu, ' ').trim();
+    return new Map(whiskies.map((whisky) => {
+      const country = WHISKY_COUNTRIES.find((item) => item.code === whisky.country_code);
+      const fields = [
+        whisky.bottle_name, whisky.bottle_en,
+        whisky.distillery, whisky.distillery_en, whisky.distillery_city,
+        whisky.bottler, whisky.country_code, country?.zh, country?.en,
+        whisky.region, formatRegionLabel(whisky.region, 'zh'), formatRegionLabel(whisky.region, 'en'),
+        whisky.whisky_type, whisky.cask_type, whisky.cask_number,
+        whisky.serving_style, whisky.distillery_story,
+        whisky.note, whisky.tasting_notes_en, whisky.nose_notes, whisky.palate_notes, whisky.finish_notes,
+        whisky.dram_with, whisky.dram_place, whisky.dram_quote, whisky.drank_location,
+        ...(whisky.style_tags || []), ...(whisky.flavor_tags || []), ...(whisky.flavor_tags_en || []),
+        ...(whisky.food_pairing || []),
+      ];
+      return [whisky.id, normalize(fields.filter(Boolean).join(' '))] as const;
+    }));
+  }, [whiskies]);
+
   const filteredWhiskies = useMemo(() => {
-    const q = deferredSearch.trim().toLowerCase();
-    return whiskies.filter((w) => {
-      if (favOnly && !w.fav) return false;
-      if (highballOnly && !isHighballWhisky(w)) return false;
-      if (countryFilter !== 'ALL' && w.country_code !== countryFilter) return false;
-      if (styleTagFilter && !(w.style_tags || []).includes(styleTagFilter)) return false;
-      if (!q) return true;
-      const hay = [
-        w.bottle_name,
-        w.bottle_en,
-        w.distillery,
-        w.distillery_en,
-        w.bottler,
-        w.region,
-        w.cask_type,
-        w.note,
-        w.tasting_notes_en,
-        w.dram_with,
-        w.dram_place,
-        ...(w.flavor_tags || []),
-        ...(w.flavor_tags_en || []),
-        ...(w.style_tags || []),
-      ]
-        .filter(Boolean)
-        .join(' ')
-        .toLowerCase();
-      return hay.includes(q);
+    const queryTokens = deferredSearch.normalize('NFKC').toLocaleLowerCase().trim().split(/[\s\u3000]+/u).filter(Boolean);
+    return whiskies.filter((whisky) => {
+      if (favOnly && !whisky.fav) return false;
+      if (highballOnly && !isHighballWhisky(whisky)) return false;
+      if (countryFilter !== 'ALL' && whisky.country_code !== countryFilter) return false;
+      if (styleTagFilter && !(whisky.style_tags || []).includes(styleTagFilter)) return false;
+      if (!queryTokens.length) return true;
+      const haystack = whiskySearchIndex.get(whisky.id) || '';
+      return queryTokens.every((token) => haystack.includes(token));
     });
-  }, [whiskies, deferredSearch, favOnly, highballOnly, countryFilter, styleTagFilter]);
+  }, [whiskies, whiskySearchIndex, deferredSearch, favOnly, highballOnly, countryFilter, styleTagFilter]);
+
+  const hasActiveFilters = Boolean(search.trim() || favOnly || highballOnly || countryFilter !== 'ALL' || styleTagFilter);
+  const resetFilters = useCallback(() => {
+    setSearch('');
+    setFavOnly(false);
+    setHighballOnly(false);
+    setCountryFilter('ALL');
+    setStyleTagFilter(null);
+  }, []);
 
   const availableCountries = useMemo(() => {
     const counts = new Map<CountryCode, number>();
