@@ -650,6 +650,7 @@ bottle_name、bottle_en、group_index（可選）、photo_indices、position_lab
             <div role="alert" className="flex items-start gap-2 rounded-2xl bg-[#F3E8DF] px-3.5 py-3 text-xs text-[#8E422D]">
               <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
               <div className="min-w-0 flex-1 whitespace-pre-wrap break-words">{error}</div>
+              {frontImg && <button type="button" onClick={() => void (scanItems.length ? handleSaveScannedItem() : handleRunBottleScan())} disabled={scanning || saving} className="shrink-0 text-[10px] font-semibold underline underline-offset-2 disabled:opacity-40">重試</button>}
               <button type="button" onClick={() => setError('')} className="shrink-0 text-[10px] font-semibold underline underline-offset-2">關閉</button>
             </div>
           )}
@@ -674,29 +675,21 @@ bottle_name、bottle_en、group_index（可選）、photo_indices、position_lab
                       e.currentTarget.value = '';
                     }}
                   />
-                  <button
-                    type="button"
-                    onClick={() => frontInputRef.current?.click()}
-                    className="relative w-full aspect-[4/3] rounded-2xl border border-dashed border-[#CDBEAE] bg-[#F0E8DE] overflow-hidden flex flex-col items-center justify-center gap-1.5 transition"
-                  >
+                  <div className="relative flex aspect-[4/3] w-full items-center justify-center overflow-hidden rounded-2xl border border-dashed border-[#CDBEAE] bg-[#F0E8DE]">
                     {frontImg ? (
                       <>
                         {/* eslint-disable-next-line @next/next/no-img-element */}
                         <img src={frontImg.dataUrl} alt="Front label" className="h-full w-full object-cover" />
-                        <button type="button" aria-label="移除正標照片" onClick={(event) => { event.stopPropagation(); setFrontImg(null); setAdditionalImgs([]); setScanItems([]); setSavedScanIndexes([]); }} className="absolute right-2 top-2 z-10 flex h-7 w-7 items-center justify-center rounded-full bg-black/65 text-white">×</button>
+                        <button type="button" aria-label="移除正標照片" onClick={() => { setFrontImg(null); setAdditionalImgs([]); setScanItems([]); setSavedScanIndexes([]); }} className="absolute right-2 top-2 z-10 flex h-7 w-7 items-center justify-center rounded-full bg-black/65 text-lg text-white">×</button>
                       </>
                     ) : (
-                      <>
-                        <Upload className="w-5 h-5 text-amberBrand" />
-                        <span className="text-xs font-semibold text-ink">
-                          {lang === 'zh' ? '上傳酒標／多瓶照片（最多 10 張）' : 'Bottle Labels / Multiple Bottles'}
-                        </span>
-                        <span className="text-[10px] text-ash">
-                          {lang === 'zh' ? '自動讀取 EXIF 日期與地點' : 'Auto EXIF date & GPS'}
-                        </span>
-                      </>
+                      <button type="button" onClick={() => frontInputRef.current?.click()} className="flex h-full w-full flex-col items-center justify-center gap-1.5">
+                        <Upload className="h-5 w-5 text-amberBrand" />
+                        <span className="text-xs font-semibold text-ink">{lang === 'zh' ? '上傳酒標／多瓶照片（最多 10 張）' : 'Bottle Labels / Multiple Bottles'}</span>
+                        <span className="text-[10px] text-ash">{lang === 'zh' ? '自動讀取 EXIF 日期與地點' : 'Auto EXIF date & GPS'}</span>
+                      </button>
                     )}
-                  </button>
+                  </div>
                 </div>
 
                 {/* Back Label (Optional) */}
@@ -711,29 +704,21 @@ bottle_name、bottle_en、group_index（可選）、photo_indices、position_lab
                       if (f) void handlePhotoUpload(f, 'back');
                     }}
                   />
-                  <button
-                    type="button"
-                    onClick={() => backInputRef.current?.click()}
-                    className="relative w-full aspect-[4/3] rounded-2xl border border-dashed border-[#CDBEAE] bg-[#F0E8DE] overflow-hidden flex flex-col items-center justify-center gap-1.5 transition"
-                  >
+                  <div className="relative flex aspect-[4/3] w-full items-center justify-center overflow-hidden rounded-2xl border border-dashed border-[#CDBEAE] bg-[#F0E8DE]">
                     {backImg ? (
                       <>
                         {/* eslint-disable-next-line @next/next/no-img-element */}
                         <img src={backImg.dataUrl} alt="Back label" className="h-full w-full object-cover" />
-                        <button type="button" aria-label="移除背標照片" onClick={(event) => { event.stopPropagation(); setBackImg(null); setScanItems([]); setSavedScanIndexes([]); }} className="absolute right-2 top-2 z-10 flex h-7 w-7 items-center justify-center rounded-full bg-black/65 text-white">×</button>
+                        <button type="button" aria-label="移除背標照片" onClick={() => { setBackImg(null); setScanItems([]); setSavedScanIndexes([]); }} className="absolute right-2 top-2 z-10 flex h-7 w-7 items-center justify-center rounded-full bg-black/65 text-lg text-white">×</button>
                       </>
                     ) : (
-                      <>
-                        <Camera className="w-5 h-5 text-ash" />
-                        <span className="text-xs font-medium text-ink">
-                          {lang === 'zh' ? '補充背標照片（選填）' : 'Optional Back Label'}
-                        </span>
-                        <span className="text-[10px] text-ash">
-                          {lang === 'zh' ? '補齊 ABV、桶號與酒廠資訊' : 'For cask #, ABV & details'}
-                        </span>
-                      </>
+                      <button type="button" onClick={() => backInputRef.current?.click()} className="flex h-full w-full flex-col items-center justify-center gap-1.5">
+                        <Camera className="h-5 w-5 text-ash" />
+                        <span className="text-xs font-medium text-ink">{lang === 'zh' ? '補充背標照片（選填）' : 'Optional Back Label'}</span>
+                        <span className="text-[10px] text-ash">{lang === 'zh' ? '補齊 ABV、桶號與酒廠資訊' : 'For cask #, ABV & details'}</span>
+                      </button>
                     )}
-                  </button>
+                  </div>
                 </div>
               </div>
 
@@ -1347,15 +1332,10 @@ bottle_name、bottle_en、group_index（可選）、photo_indices、position_lab
               <div className="rounded-2xl bg-caskDeep/5 border border-line p-4 space-y-2.5">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-semibold text-ink">{copy.dramMoment}</span>
-                  <input
-                    type="date"
-                    value={drankAt}
-                    onChange={(e) => {
-                      setDrankAt(e.target.value);
-                      setDateSource('manual');
-                    }}
-                    className="text-[11px] px-2 py-1 rounded-lg bg-surface border border-line text-ink tabular"
-                  />
+                  <label className="relative inline-flex items-center">
+                    <CalendarDays className="pointer-events-none absolute left-2 h-3.5 w-3.5 text-ash" />
+                    <input type="date" value={drankAt} onChange={(e) => { setDrankAt(e.target.value); setDateSource('manual'); }} className="w-[132px] rounded-full bg-[#EEE7DE] py-2 pl-7 pr-2 text-[10px] tabular-nums text-ink outline-none" />
+                  </label>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <input
