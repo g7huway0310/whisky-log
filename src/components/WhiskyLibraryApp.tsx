@@ -23,7 +23,7 @@ import { deleteWhiskyPhotos } from '@/lib/photoStorage';
 import { ensureWhiskySession, WhiskySaveError } from '@/lib/whiskySaveErrors';
 import { formatDistanceLabel, loadCheersProfile } from '@/lib/cheersUtils';
 import { UI_COPY } from '@/lib/i18n';
-import { WHISKY_COUNTRIES } from '@/lib/whiskyRegions';
+import { formatRegionLabel, WHISKY_COUNTRIES } from '@/lib/whiskyRegions';
 import { formatStyleTag, isHighballWhisky } from '@/lib/whiskyTags';
 import { DEMO_WHISKIES } from '@/lib/demoWhiskies';
 import { BrandLogo } from '@/components/BrandLogo';
@@ -98,9 +98,6 @@ export function WhiskyLibraryApp({
   const [whiskies, setWhiskies] = useState<WhiskyRecord[]>(initialWhiskies);
   const [activeTab, setActiveTab] = useState<ActiveTab>('library');
   const [showSettings, setShowSettings] = useState(false);
-  const [showSearch, setShowSearch] = useState(false);
-  const [summaryPage, setSummaryPage] = useState(0);
-  const [summaryTouchStart, setSummaryTouchStart] = useState<number | null>(null);
   const [search, setSearch] = useState('');
   const deferredSearch = useDeferredValue(search);
   const [favOnly, setFavOnly] = useState(false);
@@ -216,36 +213,47 @@ export function WhiskyLibraryApp({
     [whiskies]
   );
 
+  const whiskySearchIndex = useMemo(() => {
+    const normalize = (value: unknown) => String(value ?? '').normalize('NFKC').toLocaleLowerCase().replace(/[\s\u3000]+/gu, ' ').trim();
+    return new Map(whiskies.map((whisky) => {
+      const country = WHISKY_COUNTRIES.find((item) => item.code === whisky.country_code);
+      const fields = [
+        whisky.bottle_name, whisky.bottle_en,
+        whisky.distillery, whisky.distillery_en, whisky.distillery_city,
+        whisky.bottler, whisky.country_code, country?.zh, country?.en,
+        whisky.region, formatRegionLabel(whisky.region, 'zh'), formatRegionLabel(whisky.region, 'en'),
+        whisky.whisky_type, whisky.cask_type, whisky.cask_number,
+        whisky.serving_style, whisky.distillery_story,
+        whisky.note, whisky.tasting_notes_en, whisky.nose_notes, whisky.palate_notes, whisky.finish_notes,
+        whisky.dram_with, whisky.dram_place, whisky.dram_quote, whisky.drank_location,
+        ...(whisky.style_tags || []), ...(whisky.flavor_tags || []), ...(whisky.flavor_tags_en || []),
+        ...(whisky.food_pairing || []),
+      ];
+      return [whisky.id, normalize(fields.filter(Boolean).join(' '))] as const;
+    }));
+  }, [whiskies]);
+
   const filteredWhiskies = useMemo(() => {
-    const q = deferredSearch.trim().toLowerCase();
-    return whiskies.filter((w) => {
-      if (favOnly && !w.fav) return false;
-      if (highballOnly && !isHighballWhisky(w)) return false;
-      if (countryFilter !== 'ALL' && w.country_code !== countryFilter) return false;
-      if (styleTagFilter && !(w.style_tags || []).includes(styleTagFilter)) return false;
-      if (!q) return true;
-      const hay = [
-        w.bottle_name,
-        w.bottle_en,
-        w.distillery,
-        w.distillery_en,
-        w.bottler,
-        w.region,
-        w.cask_type,
-        w.note,
-        w.tasting_notes_en,
-        w.dram_with,
-        w.dram_place,
-        ...(w.flavor_tags || []),
-        ...(w.flavor_tags_en || []),
-        ...(w.style_tags || []),
-      ]
-        .filter(Boolean)
-        .join(' ')
-        .toLowerCase();
-      return hay.includes(q);
+    const queryTokens = deferredSearch.normalize('NFKC').toLocaleLowerCase().trim().split(/[\s\u3000]+/u).filter(Boolean);
+    return whiskies.filter((whisky) => {
+      if (favOnly && !whisky.fav) return false;
+      if (highballOnly && !isHighballWhisky(whisky)) return false;
+      if (countryFilter !== 'ALL' && whisky.country_code !== countryFilter) return false;
+      if (styleTagFilter && !(whisky.style_tags || []).includes(styleTagFilter)) return false;
+      if (!queryTokens.length) return true;
+      const haystack = whiskySearchIndex.get(whisky.id) || '';
+      return queryTokens.every((token) => haystack.includes(token));
     });
-  }, [whiskies, deferredSearch, favOnly, highballOnly, countryFilter, styleTagFilter]);
+  }, [whiskies, whiskySearchIndex, deferredSearch, favOnly, highballOnly, countryFilter, styleTagFilter]);
+
+  const hasActiveFilters = Boolean(search.trim() || favOnly || highballOnly || countryFilter !== 'ALL' || styleTagFilter);
+  const resetFilters = useCallback(() => {
+    setSearch('');
+    setFavOnly(false);
+    setHighballOnly(false);
+    setCountryFilter('ALL');
+    setStyleTagFilter(null);
+  }, []);
 
   const availableCountries = useMemo(() => {
     const counts = new Map<CountryCode, number>();
@@ -426,11 +434,9 @@ export function WhiskyLibraryApp({
             <span className="hidden text-[10px] text-ash sm:inline">{copy.bottlesCount(whiskies.length)}</span>
           </div>
           <div className="flex items-center gap-1">
-            <button type="button" onClick={() => setShowSearch((value) => !value)} aria-label="搜尋" className="flex h-9 w-9 items-center justify-center rounded-full text-ink/75 transition hover:bg-[#EDE5DB]"><Search className="h-[18px] w-[18px]" /></button>
             <button type="button" onClick={() => setShowSettings(true)} aria-label="設定" className="flex h-9 w-9 items-center justify-center rounded-full text-ink/75 transition hover:bg-[#EDE5DB]"><Settings className="h-[18px] w-[18px]" /></button>
           </div>
         </div>
-        {showSearch && <div className="mx-auto max-w-3xl px-4 pb-3 sm:px-6"><div className="relative"><Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ash" /><input autoFocus value={search} onChange={(event) => setSearch(event.target.value)} placeholder={lang === 'zh' ? '搜尋酒名、酒廠、產區或風味…' : 'Search bottle, distillery, region or flavor…'} className="h-10 w-full rounded-full bg-[#EEE7DE] pl-10 pr-10 text-sm text-ink outline-none placeholder:text-ash/80 focus:ring-1 focus:ring-[#8A6245]" /><button type="button" onClick={() => { setSearch(''); setShowSearch(false); }} className="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full text-ash"><X className="h-4 w-4" /></button></div></div>}
       </header>
 
       {/* Main Column */}
@@ -462,36 +468,31 @@ export function WhiskyLibraryApp({
         {/* TAB 1: LIBRARY */}
         {activeTab === 'library' && (
           <>
-            <section onTouchStart={(event) => setSummaryTouchStart(event.touches[0]?.clientX ?? null)} onTouchEnd={(event) => { if (summaryTouchStart !== null) { const delta = event.changedTouches[0].clientX - summaryTouchStart; if (delta < -28) setSummaryPage(1); if (delta > 28) setSummaryPage(0); } setSummaryTouchStart(null); }} className="relative overflow-hidden rounded-[22px] bg-[#EDE4D8] px-4 py-3.5">
-              <div className="min-h-[62px]">
-                {summaryPage === 0 ? (
-                  <div className="flex items-center gap-4">
-                    <div className="relative flex h-[58px] w-[58px] shrink-0 items-center justify-center rounded-full border-[5px] border-[#D3C2AF]">
-                      <svg viewBox="0 0 58 58" className="absolute inset-[-5px] h-[58px] w-[58px] -rotate-90"><circle cx="29" cy="29" r="24" fill="none" stroke="#68442D" strokeWidth="5" strokeDasharray={`${Math.min(1, whiskies.filter((w) => (w.drank_at || '').slice(0, 7) === new Date().toISOString().slice(0, 7)).length / 10) * 151} 151`} strokeLinecap="round" /></svg>
-                      <span className="text-xs font-bold tabular-nums text-[#4A2D1C]">{Math.min(10, whiskies.filter((w) => (w.drank_at || '').slice(0, 7) === new Date().toISOString().slice(0, 7)).length)}/10</span>
-                    </div>
-                    <div><p className="text-[10px] text-[#806A58]">{lang === 'zh' ? '本月品飲目標' : 'Monthly tasting goal'}</p><p className="mt-0.5 text-sm font-bold text-[#432B1C]">{whiskies.filter((w) => (w.drank_at || '').slice(0, 7) === new Date().toISOString().slice(0, 7)).length} / 10 {lang === 'zh' ? '杯' : 'drams'}</p></div>
-                  </div>
-                ) : (
-                  <div className="flex h-[62px] flex-col justify-center">
-                    <p className="text-[10px] text-[#806A58]">{lang === 'zh' ? '你的代表風味' : 'Your signature notes'}</p>
-                    <p className="mt-1 text-sm font-bold text-[#432B1C]">橡木香草 <span className="font-medium text-[#806A58]">{(whiskies.length ? whiskies.reduce((sum, whisky) => sum + Number(whisky.flavor_scores?.oak ?? 3), 0) / whiskies.length : 3).toFixed(1)}</span><span className="mx-2 text-[#B9A997]">·</span>花果蜜甜 <span className="font-medium text-[#806A58]">{(whiskies.length ? whiskies.reduce((sum, whisky) => sum + Number(whisky.flavor_scores?.floral ?? 3), 0) / whiskies.length : 3).toFixed(1)}</span></p>
-                  </div>
-                )}
+            <section aria-label={lang === 'zh' ? '搜尋酒款' : 'Search whiskies'} className="space-y-2 rounded-[22px] border border-[#E5D9CC] bg-[#F8F4EE] p-3.5">
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-3.5 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-[#8A715C]" />
+                <input type="text" inputMode="search" value={search} onChange={(event) => setSearch(event.target.value)}
+                  aria-label={lang === 'zh' ? '搜尋酒名、酒廠、產國、產區、酒桶與風味' : 'Search bottle, distillery, country, region, cask and tasting notes'}
+                  placeholder={lang === 'zh' ? '搜尋酒名、酒廠、產國、產區、酒桶、風味…' : 'Search bottle, distillery, country, region, cask, flavor…'}
+                  className="h-12 w-full rounded-xl border border-transparent bg-[#EEE6DC] pl-11 pr-12 text-base text-[#3A2418] outline-none transition placeholder:text-[#9A8775] focus:border-[#CDBBA8] focus:bg-white" />
+                {search && <button type="button" onClick={() => setSearch('')} aria-label={lang === 'zh' ? '清除搜尋' : 'Clear search'} className="absolute right-1 top-1/2 grid h-10 w-10 -translate-y-1/2 place-items-center rounded-lg text-[#8A715C] transition hover:bg-[#E4D8CB]"><X className="h-4 w-4" /></button>}
               </div>
-              <div className="mt-2 flex items-center justify-center gap-1.5"><button type="button" onClick={() => setSummaryPage(0)} aria-label="摘要一" className={`h-1.5 rounded-full transition-all ${summaryPage === 0 ? 'w-4 bg-[#68442D]' : 'w-1.5 bg-[#B9A997]'}`} /><button type="button" onClick={() => setSummaryPage(1)} aria-label="摘要二" className={`h-1.5 rounded-full transition-all ${summaryPage === 1 ? 'w-4 bg-[#68442D]' : 'w-1.5 bg-[#B9A997]'}`} /></div>
+              <div className="flex min-h-6 items-center justify-between gap-2 px-1 text-[11px] text-[#8A715C]">
+                <span>{hasActiveFilters ? (lang === 'zh' ? '符合篩選的酒款' : 'Matching whiskies') : (lang === 'zh' ? '我的品飲紀錄' : 'My tasting records')}</span>
+                <span className="shrink-0 tabular-nums font-medium">{filteredWhiskies.length} / {whiskies.length}</span>
+              </div>
             </section>
 
             <section className="-mx-4 overflow-x-auto px-4 no-scrollbar sm:mx-0 sm:px-0">
               <div className="flex w-max items-center gap-2">
-                <button type="button" onClick={() => { setFavOnly(false); setHighballOnly(false); setCountryFilter('ALL'); }} className={`rounded-full px-3.5 py-2 text-[11px] font-semibold ${!favOnly && !highballOnly && countryFilter === 'ALL' ? 'bg-[#4A2D1C] text-[#F8EFE4]' : 'bg-[#EDE5DB] text-[#705C4A]'}`}>{lang === 'zh' ? '全部' : 'All'}</button>
+                <button type="button" onClick={resetFilters} className={`rounded-full px-3.5 py-2 text-[11px] font-semibold ${!hasActiveFilters ? 'bg-[#4A2D1C] text-[#F8EFE4]' : 'bg-[#EDE5DB] text-[#705C4A]'}`}>{lang === 'zh' ? '全部' : 'All'}</button>
                 <button type="button" onClick={() => setFavOnly((value) => !value)} className={`rounded-full px-3.5 py-2 text-[11px] font-semibold ${favOnly ? 'bg-[#4A2D1C] text-[#F8EFE4]' : 'bg-[#EDE5DB] text-[#705C4A]'}`}><Heart className="mr-1 inline h-3 w-3" />{lang === 'zh' ? '收藏' : 'Favorites'}</button>
                 <button type="button" onClick={() => setHighballOnly((value) => !value)} className={`rounded-full px-3.5 py-2 text-[11px] font-semibold ${highballOnly ? 'bg-[#4A2D1C] text-[#F8EFE4]' : 'bg-[#EDE5DB] text-[#705C4A]'}`}>Highball ({highballCount})</button>
                 <button type="button" onClick={() => setCountryFilter('SCOTLAND')} className={`rounded-full px-3.5 py-2 text-[11px] font-semibold ${countryFilter === 'SCOTLAND' ? 'bg-[#4A2D1C] text-[#F8EFE4]' : 'bg-[#EDE5DB] text-[#705C4A]'}`}>蘇格蘭 ({whiskies.filter((whisky) => whisky.country_code === 'SCOTLAND').length})</button>
                 <select value={countryFilter} onChange={(event) => setCountryFilter(event.target.value as CountryCode | 'ALL')} aria-label="依產國篩選" className="h-8 rounded-full bg-[#EDE5DB] px-3 text-[11px] font-semibold text-[#705C4A] outline-none"><option value="ALL">{lang === 'zh' ? '產國 ▾' : 'Country ▾'}</option>{availableCountries.map((country) => <option key={country.code} value={country.code}>{country.flag} {lang === 'en' ? country.en : country.zh} ({country.count})</option>)}</select>
               </div>
             </section>
-            {styleTagFilter && <button type="button" onClick={() => setStyleTagFilter(null)} className="text-[11px] text-[#8A6245]">#{formatStyleTag(styleTagFilter, lang)}　清除篩選 ×</button>}
+            {styleTagFilter && <button type="button" onClick={() => setStyleTagFilter(null)} className="text-[11px] text-[#8A6245]">#{formatStyleTag(styleTagFilter, lang)}　{lang === 'zh' ? '清除標籤 ×' : 'Clear tag ×'}</button>}
             {/* Whisky Feed */}
             {filteredWhiskies.length === 0 ? (
               <div className="rounded-[24px] bg-surface border border-line p-10 text-center space-y-2">
@@ -499,13 +500,13 @@ export function WhiskyLibraryApp({
                 <p className="text-sm font-semibold text-ink">
                   {whiskies.length === 0
                     ? copy.emptyTitle
-                    : highballOnly
+                    : highballOnly && !search.trim() && countryFilter === 'ALL' && !favOnly && !styleTagFilter
                       ? lang === 'zh'
                         ? '還沒有標記為「適合 Highball」的威士忌'
                         : 'No Highball-tagged whiskies yet'
                       : lang === 'zh'
-                        ? '沒有符合篩選條件的威士忌'
-                        : 'No matching whiskies found'}
+                        ? '沒有符合搜尋或篩選條件的威士忌'
+                        : 'No whiskies match your search or filters'}
                 </p>
                 <p className="text-xs text-ash">
                   {whiskies.length === 0
@@ -515,9 +516,10 @@ export function WhiskyLibraryApp({
                         ? '點進任一酒款詳情頁按一下「🫧 標記 Highball」，或掃描白州、角瓶、泰斯卡等酒款即可自動收錄！'
                         : 'Open any bottle and tap "Tag Highball", or scan a bottle to auto-detect.'
                       : lang === 'zh'
-                        ? '試著清除搜尋關鍵字或切換產國篩選。'
-                        : 'Try clearing your search or region filters.'}
+                        ? '試著調整關鍵字，或重置搜尋與快速篩選條件。'
+                        : 'Try another keyword or reset your search and quick filters.'}
                 </p>
+                {whiskies.length > 0 && hasActiveFilters && <button type="button" onClick={resetFilters} className="mt-2 min-h-10 rounded-full border border-[#BCA58F] bg-[#F8F4EE] px-5 text-xs font-semibold text-[#5C4432] transition hover:bg-[#EDE4D8]">{lang === 'zh' ? '重置所有篩選' : 'Reset all filters'}</button>}
               </div>
             ) : (
               <div className="space-y-0">
