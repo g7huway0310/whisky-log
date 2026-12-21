@@ -71,8 +71,8 @@ export function MyProfileView({ whiskies, userEmail, onSelectWhisky }: Props) {
 
   const shareTaste = async () => {
     const message = lang === 'zh'
-      ? \`我的 WhiskyLog 風味檔案｜\${whiskies.length} 支威士忌｜平均酒精度 \${stats.avgAbv}%｜最愛產區 \${stats.topRegion}\`
-      : \`My WhiskyLog taste profile | \${whiskies.length} whiskies | Avg ABV \${stats.avgAbv}% | Favorite region \${stats.topRegion}\`;
+      ? `我的 WhiskyLog 風味檔案｜${whiskies.length} 支威士忌｜平均酒精度 ${stats.avgAbv}%｜最愛產區 ${stats.topRegion}`
+      : `My WhiskyLog taste profile | ${whiskies.length} whiskies | Avg ABV ${stats.avgAbv}% | Favorite region ${stats.topRegion}`;
     try {
       if (navigator.share) await navigator.share({ title: 'WhiskyLog', text: message, url: window.location.origin });
       else await navigator.clipboard.writeText(message);
@@ -111,7 +111,7 @@ export function MyProfileView({ whiskies, userEmail, onSelectWhisky }: Props) {
 
       <div className="grid grid-cols-4 border-b border-[#D9CFC1]">
         {tabs.map((tab) => (
-          <button key={tab.id} type="button" onClick={() => setSection(tab.id)} className={\`relative min-h-11 px-1 text-[10px] font-semibold transition-colors sm:text-xs \${section === tab.id ? 'text-[#4A2D1C]' : 'text-ash'}\`}>
+          <button key={tab.id} type="button" onClick={() => setSection(tab.id)} className={`relative min-h-11 px-1 text-[10px] font-semibold transition-colors sm:text-xs ${section === tab.id ? 'text-[#4A2D1C]' : 'text-ash'}`}>
             {tab.label}
             {section === tab.id && <span className="absolute inset-x-2 bottom-0 h-[2px] rounded-full bg-[#4A2D1C]" />}
           </button>
@@ -122,7 +122,7 @@ export function MyProfileView({ whiskies, userEmail, onSelectWhisky }: Props) {
         <div className="space-y-5">
           <div className="grid grid-cols-3 gap-3">
             <div><p className="text-[9px] text-ash">{lang === 'zh' ? '平均酒精度' : 'Avg ABV'}</p><p className="mt-1 text-lg font-semibold tabular-nums text-ink">{stats.avgAbv}{stats.avgAbv !== '—' ? '%' : ''}</p></div>
-            <div><p className="text-[9px] text-ash">{lang === 'zh' ? '平均年份' : 'Avg age'}</p><p className="mt-1 text-lg font-semibold tabular-nums text-ink">{stats.avgAge ? \`\${stats.avgAge}年\` : '—'}</p></div>
+            <div><p className="text-[9px] text-ash">{lang === 'zh' ? '平均年份' : 'Avg age'}</p><p className="mt-1 text-lg font-semibold tabular-nums text-ink">{stats.avgAge ? `${stats.avgAge}年` : '—'}</p></div>
             <div className="min-w-0"><p className="text-[9px] text-ash">{lang === 'zh' ? '最愛產區' : 'Top region'}</p><p className="mt-1 truncate text-sm font-semibold text-ink">{stats.topRegion}</p></div>
           </div>
           <div className="flex justify-center py-2"><HexRadar scores={stats.scores} size={248} showValues /></div>
@@ -140,7 +140,7 @@ export function MyProfileView({ whiskies, userEmail, onSelectWhisky }: Props) {
       {section === 'photos' && (
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
           {stats.photos.length ? stats.photos.map((photo, index) => (
-            <button key={\`\${photo.whisky.id}-\${index}\`} type="button" onClick={() => onSelectWhisky(photo.whisky)} className="overflow-hidden rounded-xl bg-[#E9E1D6] text-left">
+            <button key={`${photo.whisky.id}-${index}`} type="button" onClick={() => onSelectWhisky(photo.whisky)} className="overflow-hidden rounded-xl bg-[#E9E1D6] text-left">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={photo.src} alt={photo.whisky.bottle_name} loading="lazy" className="aspect-square w-full object-cover" />
               <span className="block truncate px-2 py-2 text-[10px] text-ink">{photo.whisky.bottle_name}</span>
@@ -151,7 +151,7 @@ export function MyProfileView({ whiskies, userEmail, onSelectWhisky }: Props) {
 
       {section === 'stats' && (
         <div className="space-y-5">
-          <section><h3 className="mb-3 text-xs font-bold text-ink">{lang === 'zh' ? '常見產區' : 'Top regions'}</h3>{stats.regions.slice(0, 8).map(([name, count]) => <div key={name} className="mb-3"><div className="mb-1 flex justify-between text-[11px]"><span>{formatRegionLabel(name, lang)}</span><span className="tabular-nums text-ash">{count}</span></div><div className="h-1.5 overflow-hidden rounded-full bg-[#E6DDD2]"><div className="h-full rounded-full bg-[#765037]" style={{ width: \`\${(count / Math.max(1, whiskies.length)) * 100}%\` }} /></div></div>)}</section>
+          <section><h3 className="mb-3 text-xs font-bold text-ink">{lang === 'zh' ? '常見產區' : 'Top regions'}</h3>{stats.regions.slice(0, 8).map(([name, count]) => <div key={name} className="mb-3"><div className="mb-1 flex justify-between text-[11px]"><span>{formatRegionLabel(name, lang)}</span><span className="tabular-nums text-ash">{count}</span></div><div className="h-1.5 overflow-hidden rounded-full bg-[#E6DDD2]"><div className="h-full rounded-full bg-[#765037]" style={{ width: `${(count / Math.max(1, whiskies.length)) * 100}%` }} /></div></div>)}</section>
           <section><h3 className="mb-3 text-xs font-bold text-ink">{lang === 'zh' ? '偏好用桶' : 'Cask preferences'}</h3>{stats.casks.slice(0, 8).map(([name, count]) => <div key={name} className="mb-2 flex items-center justify-between border-b border-[#E2D8CC] pb-2 text-xs"><span>{name}</span><strong className="tabular-nums">{count}</strong></div>)}</section>
         </div>
       )}
