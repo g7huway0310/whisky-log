@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Loader2, Plus, Trash2, Upload, Sparkles } from 'lucide-react';
 import { compressWhiskyImage, type CompressedImage } from '@/lib/imageUtils';
+import { getCachedWhiskyScan, hashWhiskyBottle, setCachedWhiskyScan } from '@/lib/whiskyScanCache';
 import { extractPhotoExif } from '@/lib/exifUtils';
 import { uploadWhiskyPhoto } from '@/lib/photoStorage';
 import { normalizeCountryCode } from '@/lib/whiskyRegions';
@@ -238,49 +239,74 @@ bottle_name, bottle_en, group_index, photo_indices, position_label, distillery, 
     setNotice('');
     setEntries(current => current.map(entry => entry.status === 'saved' ? entry : ({ ...entry, status: 'scanning', error: undefined })));
     try {
-      const images: Array<{ mimeType: string; data: string }> = [];
-      const batchGroups: Array<{ groupIndex: number; frontIndex: number; backIndex?: number | null }> = [];
-      targets.forEach((entry) => {
-        const frontIndex = images.length;
-        images.push({ mimeType: entry.front.mimeType, data: entry.front.base64 });
-        let backIndex: number | null = null;
-        if (entry.back) {
-          backIndex = images.length;
-          images.push({ mimeType: entry.back.mimeType, data: entry.back.base64 });
+      // Hash each bottle's front/back pair. Cache failures are non-fatal and fall back to Gemini.
+      const fingerprints = await Promise.all(targets.map(entry => hashWhiskyBottle(entry.front.blob, entry.back?.blob)));
+      const resolved = new Map<number, WhiskyScanItem>();
+      const misses: Array<{ entry: BottleEntry; targetIndex: number }> = [];
+      for (let i = 0; i < targets.length; i += 1) {
+        const cached = await getCachedWhiskyScan(fingerprints[i]).catch(() => null);
+        if (cached) resolved.set(i, cached);
+        else misses.push({ entry: targets[i], targetIndex: i });
+      }
+
+      if (misses.length) {
+        const images: Array<{ mimeType: string; data: string }> = [];
+        const batchGroups: Array<{ groupIndex: number; frontIndex: number; backIndex?: number | null }> = [];
+        misses.forEach(({ entry }) => {
+          const frontIndex = images.length;
+          images.push({ mimeType: entry.front.mimeType, data: entry.front.base64 });
+          let backIndex: number | null = null;
+          if (entry.back) {
+            backIndex = images.length;
+            images.push({ mimeType: entry.back.mimeType, data: entry.back.base64 });
+          }
+          batchGroups.push({ groupIndex: batchGroups.length, frontIndex, backIndex });
+        });
+        const totalEncodedBytes = images.reduce((sum, image) => sum + image.data.length, 0);
+        if (totalEncodedBytes > 3_800_000) throw new Error('這批照片壓縮後仍超過 WhiskyLog 單次請求安全容量（約 4.5MB）。請減少照片數量或分成兩批辨識；也可使用外部 Gemini 救援。');
+        const response = await fetch('/api/scan', {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ images, batchGroups }),
+        });
+        const data = await response.json();
+        if (response.status === 429) {
+          await refreshQuota();
+          throw new Error(data.message || '已達今日 AI 辨識上限。可使用下方 Gemini 外部救援。');
         }
-        batchGroups.push({ groupIndex: batchGroups.length, frontIndex, backIndex });
-      });
-      const totalEncodedBytes = images.reduce((sum, image) => sum + image.data.length, 0);
-      if (totalEncodedBytes > 3_800_000) throw new Error('這批照片壓縮後仍超過 WhiskyLog 單次請求安全容量（約 4.5MB）。請減少照片數量或分成兩批辨識；也可使用外部 Gemini 救援。');
-      const response = await fetch('/api/scan', {
-        method: 'POST',
-        credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ images, batchGroups }),
-      });
-      const data = await response.json();
-      if (response.status === 429) {
+        if (!response.ok) throw new Error(data.message || data.error || 'AI 批次辨識失敗。');
+        const rawItems = Array.isArray(data.items) ? data.items as Record<string, unknown>[] : [];
+        const returned = new Map<number, WhiskyScanItem>();
+        rawItems.forEach(raw => {
+          const item = normalizeRescueItem(raw);
+          if (typeof item.group_index === 'number' && item.group_index >= 0 && item.group_index < misses.length) returned.set(item.group_index, item);
+        });
+        if (returned.size !== misses.length) {
+          throw new Error('AI 回傳的瓶身配對不完整，為避免酒款資料錯置，沒有套用任何結果。請使用外部 Gemini 救援或重新辨識。');
+        }
+        for (let i = 0; i < misses.length; i += 1) {
+          const item = returned.get(i)!;
+          const targetIndex = misses[i].targetIndex;
+          resolved.set(targetIndex, item);
+          await setCachedWhiskyScan(fingerprints[targetIndex], item).catch(() => undefined);
+        }
         await refreshQuota();
-        throw new Error(data.message || '已達今日 AI 辨識上限。可使用下方 Gemini 外部救援。');
       }
-      if (!response.ok) throw new Error(data.message || data.error || 'AI 批次辨識失敗。');
-      const rawItems = Array.isArray(data.items) ? data.items as Record<string, unknown>[] : [];
-      const mapped = new Map<number, WhiskyScanItem>();
-      rawItems.forEach(raw => {
-        const item = normalizeRescueItem(raw);
-        if (typeof item.group_index === 'number' && item.group_index >= 0 && item.group_index < targets.length) mapped.set(item.group_index, item);
-      });
-      if (mapped.size !== targets.length) {
-        throw new Error('AI 回傳的瓶身配對不完整，為避免酒款資料錯置，沒有套用任何結果。請使用外部 Gemini 救援或重新辨識。');
-      }
+
+      if (resolved.size !== targets.length) throw new Error('部分酒款尚未取得辨識結果，請重新辨識未完成項目。');
       setEntries(current => {
         let targetIndex = 0;
-        return current.map(entry => entry.status === 'saved' ? entry : ({
-          ...entry, status: 'success', result: mapped.get(targetIndex++), error: undefined,
-        }));
+        return current.map(entry => {
+          if (entry.status === 'saved') return entry;
+          const result = resolved.get(targetIndex++);
+          return { ...entry, status: 'success', result, error: undefined };
+        });
       });
-      setNotice(`完成 ${mapped.size} 支威士忌辨識（本次只計 1 次 API 請求）。請逐支確認後再入庫。`);
-      await refreshQuota();
+      const cacheCount = targets.length - misses.length;
+      setNotice(cacheCount
+        ? `完成 ${targets.length} 支威士忌辨識（沿用 ${cacheCount} 筆本機快取，新增 API 請求只處理 ${misses.length} 支）。請逐支確認後再入庫。`
+        : `完成 ${targets.length} 支威士忌辨識（本次只計 1 次 API 請求）。請逐支確認後再入庫。`);
     } catch (reason) {
       const message = reason instanceof Error ? reason.message : 'AI 批次辨識失敗。';
       setEntries(current => current.map(entry => entry.status === 'scanning' ? { ...entry, status: 'failed', error: message } : entry));
