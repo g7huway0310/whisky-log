@@ -195,7 +195,7 @@ export async function POST(request: Request) {
   const prompt = `你是一位嚴謹、專業的威士忌酒標資料典藏專家與威士忌品飲顧問。
 
 【任務】
-請分析使用者上傳的威士忌照片。若不是已指定配對的批次照片，照片 1 為主要正標或酒款合照；若有照片 2，則視為同一支（或同一組）酒款的背標／補充細節，絕不可因為背標而建立重複酒款。
+請自動判斷使用者上傳照片中包含幾支不同威士忌。若只有一支酒且照片包含正標與背標，請合併資訊只回傳一筆；若單張照片有多支酒，或一次上傳多張不同酒款照片，請逐支辨識並回傳多筆 items。多張照片可能是同一瓶酒的不同角度／正背標，也可能是不同酒款，請依照片內容判斷配對，不可將同一瓶重複建立，也不可跨酒瓶混用資訊。每筆結果都要填 position_label 與 photo_indices（照片編號從 1 開始）。最多辨識 5 支不同酒款。
 ${batchInstruction}
 
 【最重要的輸出格式】
@@ -283,7 +283,7 @@ ${batchInstruction}
           },
           required: batchGroups
               ? ['bottle_name', 'bottle_en', 'distillery', 'country_code', 'region', 'flavor_scores', 'group_index', 'photo_indices']
-              : ['bottle_name', 'bottle_en', 'distillery', 'country_code', 'region', 'flavor_scores'],
+              : ['bottle_name', 'bottle_en', 'distillery', 'country_code', 'region', 'flavor_scores', 'position_label', 'photo_indices'],
         },
       },
     },
