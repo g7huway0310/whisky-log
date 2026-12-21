@@ -28,6 +28,9 @@ export function MyProfileView({ whiskies, userEmail, onSelectWhisky }: Props) {
   const { lang } = useLang();
   const [section, setSection] = useState<Section>('flavor');
   const [profile, setProfile] = useState<CheersProfile>(() => ({ nickname: userEmail?.split('@')[0] || '', city: '', approxLat: null, approxLng: null }));
+  const [editingProfile, setEditingProfile] = useState(false);
+  const [draftNickname, setDraftNickname] = useState('');
+  const [draftCity, setDraftCity] = useState('');
   useEffect(() => { setProfile(loadCheersProfile(userEmail)); }, [userEmail]);
   const nickname = profile.nickname || userEmail?.split('@')[0] || (lang === 'zh' ? '威士忌愛好者' : 'Whisky lover');
 
@@ -62,11 +65,16 @@ export function MyProfileView({ whiskies, userEmail, onSelectWhisky }: Props) {
   }, [whiskies, lang]);
 
   const editProfile = () => {
-    const nextName = window.prompt(lang === 'zh' ? '設定公開暱稱' : 'Set your display name', nickname);
-    if (nextName === null) return;
-    const updated = { ...profile, nickname: nextName.trim() || nickname };
+    setDraftNickname(nickname);
+    setDraftCity(profile.city || '');
+    setEditingProfile(true);
+  };
+
+  const saveProfileEdits = () => {
+    const updated = { ...profile, nickname: draftNickname.trim() || nickname, city: draftCity.trim() };
     saveCheersProfile(updated);
     setProfile(updated);
+    setEditingProfile(false);
   };
 
   const shareTaste = async () => {
@@ -253,5 +261,15 @@ export function MyProfileView({ whiskies, userEmail, onSelectWhisky }: Props) {
         </div>
       )}
     </div>
+      {editingProfile && (
+        <div className="fixed inset-0 z-[90] flex items-end justify-center bg-ink/35 p-3 backdrop-blur-sm sm:items-center" onClick={() => setEditingProfile(false)}>
+          <section role="dialog" aria-modal="true" aria-label={lang === 'zh' ? '編輯個人檔案' : 'Edit profile'} onClick={(event) => event.stopPropagation()} className="w-full max-w-md space-y-4 rounded-[26px] bg-[#F8F4EE] p-5 pb-[max(20px,env(safe-area-inset-bottom))] shadow-2xl">
+            <div><h3 className="font-serif text-lg font-bold text-ink">{lang === 'zh' ? '編輯個人檔案' : 'Edit profile'}</h3><p className="mt-1 text-[11px] text-ash">{lang === 'zh' ? '這些資訊會用於你的乾杯與分享名片。' : 'Used on your cheers and shared profile.'}</p></div>
+            <label className="block space-y-1.5"><span className="text-[10px] font-semibold text-ash">{lang === 'zh' ? '公開暱稱' : 'Display name'}</span><input value={draftNickname} onChange={(event) => setDraftNickname(event.target.value)} maxLength={32} className="h-11 w-full rounded-xl bg-white px-3 text-sm text-ink outline-none ring-1 ring-[#D9CFC1] focus:ring-[#8A6245]" /></label>
+            <label className="block space-y-1.5"><span className="text-[10px] font-semibold text-ash">{lang === 'zh' ? '所在城市（選填）' : 'City (optional)'}</span><input value={draftCity} onChange={(event) => setDraftCity(event.target.value)} maxLength={32} placeholder={lang === 'zh' ? '例如：台北' : 'e.g. Taipei'} className="h-11 w-full rounded-xl bg-white px-3 text-sm text-ink outline-none ring-1 ring-[#D9CFC1] focus:ring-[#8A6245]" /></label>
+            <div className="grid grid-cols-2 gap-2"><button type="button" onClick={() => setEditingProfile(false)} className="h-11 rounded-full border border-[#B9A997] text-xs font-semibold text-ink">{lang === 'zh' ? '取消' : 'Cancel'}</button><button type="button" onClick={saveProfileEdits} className="h-11 rounded-full bg-[#4A2D1C] text-xs font-semibold text-[#F8EFE4]">{lang === 'zh' ? '儲存' : 'Save'}</button></div>
+          </section>
+        </div>
+      )}
   );
 }
