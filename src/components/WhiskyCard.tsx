@@ -40,16 +40,16 @@ export const WhiskyCard = memo(function WhiskyCard({
           type="button"
           onClick={(event) => { event.stopPropagation(); onToggleFav(whisky); }}
           aria-label={whisky.fav ? 'Remove favorite' : 'Add favorite'}
-          className={\`-mr-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition-colors \${whisky.fav ? 'text-[#9B4A2D]' : 'text-ash hover:text-[#9B4A2D]'}\`}
+          className={`-mr-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition-colors ${whisky.fav ? 'text-[#9B4A2D]' : 'text-ash hover:text-[#9B4A2D]'}`}
         >
-          <Heart className={\`h-[18px] w-[18px] \${whisky.fav ? 'fill-current' : ''}\`} />
+          <Heart className={`h-[18px] w-[18px] ${whisky.fav ? 'fill-current' : ''}`} />
         </button>
       </div>
 
       <div className="mt-1.5">
         <h3 className="font-serif text-[19px] font-bold leading-snug tracking-[-0.02em] text-ink sm:text-xl">{title}</h3>
         {secondary && secondary.toLowerCase() !== title.toLowerCase() && <p className="mt-0.5 truncate text-[11px] text-ash">{secondary}</p>}
-        <p className="mt-1 text-xs text-ink/65">{whisky.distillery}{whisky.bottler && whisky.bottler !== 'OB' ? \` · IB \${whisky.bottler}\` : ''}</p>
+        <p className="mt-1 text-xs text-ink/65">{whisky.distillery}{whisky.bottler && whisky.bottler !== 'OB' ? ` · IB ${whisky.bottler}` : ''}</p>
       </div>
 
       {note && <p className="mt-2 line-clamp-2 text-[13px] leading-[1.65] text-ink/80">「{note}」</p>}
@@ -57,11 +57,11 @@ export const WhiskyCard = memo(function WhiskyCard({
       <div className="mt-4 grid grid-cols-4 gap-2">
         <div className="min-w-0">
           <p className="text-[9px] tracking-wide text-ash">年份</p>
-          <p className="mt-0.5 truncate text-[15px] font-semibold tabular-nums text-ink">{whisky.age_statement != null ? \`\${whisky.age_statement}年\` : 'NAS'}</p>
+          <p className="mt-0.5 truncate text-[15px] font-semibold tabular-nums text-ink">{whisky.age_statement != null ? `${whisky.age_statement}年` : 'NAS'}</p>
         </div>
         <div className="min-w-0">
           <p className="text-[9px] tracking-wide text-ash">酒精度</p>
-          <p className="mt-0.5 truncate text-[15px] font-semibold tabular-nums text-ink">{whisky.abv != null ? \`\${whisky.abv}%\` : '—'}</p>
+          <p className="mt-0.5 truncate text-[15px] font-semibold tabular-nums text-ink">{whisky.abv != null ? `${whisky.abv}%` : '—'}</p>
         </div>
         <div className="min-w-0">
           <p className="text-[9px] tracking-wide text-ash">用桶</p>
@@ -74,11 +74,11 @@ export const WhiskyCard = memo(function WhiskyCard({
       </div>
 
       {photos.length > 0 && (
-        <div className={\`mt-4 grid gap-2 \${photos.length > 1 ? 'grid-cols-2' : 'grid-cols-1'}\`}>
+        <div className={`mt-4 grid gap-2 ${photos.length > 1 ? 'grid-cols-2' : 'grid-cols-1'}`}>
           {photos.map((src, index) => (
-            <div key={\`\${whisky.id}-photo-\${index}\`} className="aspect-[16/10] overflow-hidden rounded-xl bg-[#E9E1D6]">
+            <div key={`${whisky.id}-photo-${index}`} className="aspect-[16/10] overflow-hidden rounded-xl bg-[#E9E1D6]">
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={src} alt={\`\${title} photo \${index + 1}\`} loading="lazy" decoding="async" className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.02]" />
+              <img src={src} alt={`${title} photo ${index + 1}`} loading="lazy" decoding="async" className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.02]" />
             </div>
           ))}
         </div>
