@@ -5,6 +5,8 @@
 @layer base {
   html {
     --font-noto-serif-tc: "Noto Serif TC", "Songti TC", "PMingLiU", serif;
+    --font-cormorant: "Cormorant Garamond", "Times New Roman", Georgia, serif;
+    --font-inter: Inter, -apple-system, BlinkMacSystemFont, "PingFang TC", "Noto Sans TC", system-ui, sans-serif;
   }
 
   html,
