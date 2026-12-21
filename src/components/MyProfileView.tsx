@@ -15,15 +15,14 @@ interface Props {
   whiskies: WhiskyRecord[];
   userEmail?: string;
   onSelectWhisky: (whisky: WhiskyRecord) => void;
-  onOpenRecap: () => void;
 }
 
 const EMPTY_SCORES: WhiskyFlavorScores = { peat: 3, sherry: 3, oak: 3, floral: 3, spice: 3, body: 3 };
 
-export function MyProfileView({ whiskies, userEmail, onSelectWhisky, onOpenRecap }: Props) {
+export function MyProfileView({ whiskies, userEmail, onSelectWhisky }: Props) {
   const { lang } = useLang();
   const [section, setSection] = useState<Section>('flavor');
-  const profile = loadCheersProfile(userEmail);
+  const [profile, setProfile] = useState(() => loadCheersProfile(userEmail));
   const nickname = profile.nickname || userEmail?.split('@')[0] || (lang === 'zh' ? '威士忌愛好者' : 'Whisky lover');
 
   const stats = useMemo(() => {
@@ -59,7 +58,9 @@ export function MyProfileView({ whiskies, userEmail, onSelectWhisky, onOpenRecap
   const editProfile = () => {
     const nextName = window.prompt(lang === 'zh' ? '設定公開暱稱' : 'Set your display name', nickname);
     if (nextName === null) return;
-    saveCheersProfile({ ...profile, nickname: nextName.trim() || nickname });
+    const updated = { ...profile, nickname: nextName.trim() || nickname };
+    saveCheersProfile(updated);
+    setProfile(updated);
   };
 
   const shareTaste = async () => {
@@ -83,7 +84,7 @@ export function MyProfileView({ whiskies, userEmail, onSelectWhisky, onOpenRecap
 
   return (
     <div className="space-y-5">
-      <button type="button" onClick={onOpenRecap} className="flex w-full items-center justify-between rounded-full bg-[#EDE4D8] px-4 py-3 text-left text-xs font-semibold text-[#6E3D24]">
+      <button type="button" onClick={() => setSection('timeline')} className="flex w-full items-center justify-between rounded-full bg-[#EDE4D8] px-4 py-3 text-left text-xs font-semibold text-[#6E3D24]">
         <span className="inline-flex items-center gap-2"><CalendarDays className="h-4 w-4" />{lang === 'zh' ? '看看你的年度品飲大事紀' : 'Your annual tasting recap'}</span>
         <ChevronRight className="h-4 w-4" />
       </button>
