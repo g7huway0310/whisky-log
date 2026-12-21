@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Loader2, Plus, Trash2, Upload, Sparkles } from 'lucide-react';
+import { Check, ChevronDown, Loader2, Plus, Trash2, Upload, Sparkles } from 'lucide-react';
 import { compressWhiskyImage, type CompressedImage } from '@/lib/imageUtils';
 import { getCachedWhiskyScan, hashWhiskyBottle, setCachedWhiskyScan } from '@/lib/whiskyScanCache';
 import { blobToDataUrl, loadWhiskyBatchDraft, saveWhiskyBatchDraft, type WhiskyBatchDraftEntry } from '@/lib/whiskyBatchDraft';
@@ -106,10 +106,15 @@ export default function WhiskyBatchScanWorkspace({ userId, lang, onSaveWhisky, o
   const [scanning, setScanning] = useState(false);
   const [saving, setSaving] = useState(false);
   const [quota, setQuota] = useState<{ limit: number; used: number; remaining: number; resetAt: string } | null>(null);
+  const [showGeminiRescue, setShowGeminiRescue] = useState(false);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const frontInput = useRef<HTMLInputElement>(null);
   const backInput = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (quota?.remaining === 0) setShowGeminiRescue(true);
+  }, [quota?.remaining]);
 
   useEffect(() => {
     let active = true;
@@ -563,7 +568,14 @@ bottle_name, bottle_en, group_index, photo_indices, position_label, distillery, 
       {notice && <p role="status" className="rounded-xl bg-emerald-50 px-3 py-2 text-[11px] text-emerald-800">{notice}</p>}
       {error && <p role="alert" className="rounded-xl bg-red-50 px-3 py-2 text-[11px] text-red-700">{error}</p>}
 
-      {pendingEntries.length > 0 && <GeminiRescuePanel files={photoFiles} prompt={rescuePrompt} disabled={scanning || saving || loadingPhotos} onParsed={applyRescue} />}
+      {pendingEntries.length > 0 && (
+        <section className="overflow-hidden rounded-xl border border-[#D7C7B6]">
+          <button type="button" onClick={() => setShowGeminiRescue(value => !value)} aria-expanded={showGeminiRescue} className="flex w-full items-center justify-between px-3 py-3 text-left text-xs font-semibold text-[#6D503A]">
+            <span>Gemini 外部救援（不扣本站額度）</span><ChevronDown className={`h-4 w-4 transition-transform ${showGeminiRescue ? 'rotate-180' : ''}`} />
+          </button>
+          {showGeminiRescue && <div className="border-t border-[#D7C7B6] p-2"><GeminiRescuePanel files={photoFiles} prompt={rescuePrompt} disabled={scanning || saving || loadingPhotos} onParsed={applyRescue} /></div>}
+        </section>
+      )}
 
       <button type="button" onClick={onBack} disabled={scanning || saving} className="w-full min-h-10 rounded-xl border border-line bg-white text-xs font-semibold text-ash disabled:opacity-40">返回單瓶紀錄</button>
     </div>
