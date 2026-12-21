@@ -722,6 +722,18 @@ bottle_name、bottle_en、group_index（可選）、photo_indices、position_lab
                 </div>
               </div>
 
+              {additionalImgs.length > 0 && (
+                <div className="flex gap-2 overflow-x-auto pb-1">
+                  {additionalImgs.map((photo, index) => (
+                    <div key={`extra-photo-${index}`} className="relative h-[76px] w-[76px] shrink-0 overflow-hidden rounded-xl bg-[#E9E1D6]">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={photo.dataUrl} alt={`補充照片 ${index + 1}`} className="h-full w-full object-cover" />
+                      <button type="button" aria-label={`移除補充照片 ${index + 1}`} onClick={() => { setAdditionalImgs((current) => current.filter((_, photoIndex) => photoIndex !== index)); setScanItems([]); setSavedScanIndexes([]); }} className="absolute right-1 top-1 flex h-6 w-6 items-center justify-center rounded-full bg-black/65 text-base text-white">×</button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
               {(dateSource === 'exif' || drankLocation) && (
                 <div className="text-[11px] text-amberBrand bg-amberBrand/8 px-3 py-2 rounded-xl flex items-center gap-2">
                   <MapPin className="w-3.5 h-3.5 shrink-0" />
