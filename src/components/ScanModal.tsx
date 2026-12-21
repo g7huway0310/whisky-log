@@ -25,7 +25,6 @@ import { useLang } from '@/components/LangProvider';
 import { HexRadar } from '@/components/HexRadar';
 import { FlavorEditor } from '@/components/FlavorEditor';
 import GeminiRescuePanel, { parseGeminiJson } from '@/components/GeminiRescuePanel';
-import WhiskyBatchScanWorkspace from '@/components/WhiskyBatchScanWorkspace';
 import type {
   BarMenuRecommendation,
   CountryCode,
@@ -43,7 +42,7 @@ interface ScanModalProps {
   onSaveWhisky: (record: Omit<WhiskyRecord, 'id' | 'created_at'>) => Promise<void>;
 }
 
-type ModalMode = 'bottle' | 'batch' | 'menu' | 'manual';
+type ModalMode = 'bottle' | 'menu' | 'manual';
 
 const DEFAULT_SCORES: WhiskyFlavorScores = {
   peat: 2.5,
@@ -70,6 +69,7 @@ export function ScanModal({
   // Shared photo / EXIF state
   const [frontImg, setFrontImg] = useState<CompressedImage | null>(null);
   const [backImg, setBackImg] = useState<CompressedImage | null>(null);
+  const [additionalImgs, setAdditionalImgs] = useState<CompressedImage[]>([]);
   const [drankAt, setDrankAt] = useState(() => new Date().toISOString().slice(0, 10));
   const [drankLocation, setDrankLocation] = useState('');
   const [drankCoords, setDrankCoords] = useState<{ lat: number | null; lng: number | null }>({
@@ -145,31 +145,38 @@ export function ScanModal({
   const [rescueFiles, setRescueFiles] = useState<File[]>([]);
   useEffect(() => {
     setRescueFiles([
-      ...(frontImg ? [new File([frontImg.blob], 'whiskylog-front.jpg', { type: frontImg.mimeType })] : []),
-      ...(backImg ? [new File([backImg.blob], 'whiskylog-back.jpg', { type: backImg.mimeType })] : []),
+      ...(frontImg ? [new File([frontImg.blob], 'whiskylog-photo-1.jpg', { type: frontImg.mimeType })] : []),
+      ...additionalImgs.map((img, index) => new File([img.blob], `whiskylog-photo-${index + 2}.jpg`, { type: img.mimeType })),
+      ...(backImg ? [new File([backImg.blob], `whiskylog-photo-${additionalImgs.length + 2}.jpg`, { type: backImg.mimeType })] : []),
     ]);
-  }, [frontImg, backImg]);
-  const rescuePrompt = useMemo(() => `你是一位嚴謹的威士忌酒標資料典藏專家。請辨識照片中的同一支威士忌：第一張為正標，第二張（若有）為同一瓶酒的背標補充資訊，絕不可把背標當成另一支酒。
+  }, [frontImg, additionalImgs, backImg]);
+  const rescuePrompt = useMemo(() => `你是一位嚴謹的威士忌酒標資料典藏專家。請自動判斷上傳照片中包含幾支不同的威士忌，逐支辨識並回傳結果。
+
+【自動判斷單瓶或多瓶】
+- 只有一支酒瓶，且照片包含正標及選填背標：將所有屬於同一瓶的照片合併判讀，只回傳一筆 item。背標只能補充正標資訊，絕不可當成另一支酒。
+- 單張照片內若有多支不同酒瓶：依畫面由左至右、由前至後逐支辨識，每支酒各回傳一筆 item。
+- 一次上傳多張照片：請判斷哪些照片是同一支酒的正／背標或不同角度，哪些照片是不同酒款；相同酒瓶的照片合併，不同酒瓶分開列出。無法可靠判斷配對時，不可把不同酒款的資訊混用。
+- 最多辨識 5 支不同酒款。最外層格式必須為：{"items":[{...}]}。
 
 【輸出規則】
-- 最終只能輸出合法 JSON，不得輸出 Markdown 程式碼框、前言或解釋。最外層格式：{"items":[{...}]}，items 只包含這一支酒的一筆資料。
-- JSON 欄位名稱必須使用指定的英文 snake_case；欄位值依下方規定提供繁體中文及英文。
-- 忠實辨識酒標上的原文與數字，不可猜測或杜撰。未知文字填 "Unknown"，未知數值填 null。
-- 只有能確認為酒廠官方裝瓶時 bottler 才填 "OB"；獨立裝瓶請填標籤上的裝瓶商名稱；無法確認填 "Unknown"。
-- 背標只能補充正標的 ABV、裝瓶商、桶號、批次、容量、年份及法規資訊，不得建立重複酒款。
+- 最終只能輸出合法 JSON，不得輸出 Markdown 程式碼框、前言或解釋。
+- JSON 欄位名稱必須使用指定的英文 snake_case；主要內容提供繁體中文，指定 *_en 欄位提供正式英文。
+- 忠實辨識酒標原文與數字，不可猜測或杜撰。未知文字填 "Unknown"，未知數值填 null。
+- 每筆 item 必須填 position_label（例如「照片 1 左側」、「照片 2 酒瓶」）及 photo_indices（從 1 開始，列出該筆酒款所使用的照片編號）。
+- 若只有一支酒，回傳 1 筆 item；若有多支酒，依序回傳多筆 items。
 
-【雙語欄位】
-- bottle_name、distillery、nose_notes、palate_notes、finish_notes、tasting_notes、distillery_story、serving_style、food_pairing、flavor_tags：繁體中文。
-- bottle_en、distillery_en、flavor_tags_en、tasting_notes_en：正式英文。
-- 若沒有可靠的中文品牌／酒廠譯名，保留英文原名，不要自行創造譯名。
+【辨識欄位】
+bottle_name、bottle_en、distillery、distillery_en、bottler、distillery_city、country_code、region、whisky_type、age_statement、cask_type、cask_number、abv、ppm、style_tags、serving_style、food_pairing、distillery_story、flavor_scores、flavor_tags、flavor_tags_en、nose_notes、palate_notes、finish_notes、tasting_notes、tasting_notes_en。
+
+【資料品質與雙語要求】
+- bottle_name、distillery、nose_notes、palate_notes、finish_notes、tasting_notes、distillery_story、serving_style、food_pairing、flavor_tags 使用繁體中文；bottle_en、distillery_en、flavor_tags_en、tasting_notes_en 使用自然準確的英文。
+- 若無可靠中文品牌或酒廠譯名，保留英文原名，不要自行創造譯名。
+- bottler 只有確認酒廠官方裝瓶才填 "OB"；獨立裝瓶填標籤上的裝瓶商名稱；無法確認填 "Unknown"。
 - country_code 僅能是 SCOTLAND/JAPAN/TAIWAN/USA/IRELAND/INDIA/CANADA/OTHER。
-- 蘇格蘭 region 僅能是 Islay/Speyside/Highland/Campbeltown/Lowland/Islands；無法確認填 "Unknown"。其他國家填可確認的正式產區，否則填 "Unknown"。
-- age_statement 為年份整數或 null；abv、ppm 為數字或 null。cask_type、cask_number 只填有照片根據的資訊。
-- flavor_scores 包含 peat、sherry、oak、floral、spice、body 六個數值，範圍 1.0–5.0，可有一位小數。
-- style_tags 只能使用標準英文標籤：[Highball, Cask Strength, Single Cask, Non-Chill Filtered, Natural Colour, Peated, Sherry Bomb, Independent Bottler, Mizunara Oak, Wine Cask, Port Finish, Floor Malting, Small Batch]，只選有根據的項目。
-
-【JSON 欄位】
-bottle_name, bottle_en, distillery, distillery_en, bottler, distillery_city, country_code, region, whisky_type, age_statement, cask_type, cask_number, abv, ppm, style_tags, serving_style, food_pairing, distillery_story, flavor_scores, flavor_tags, flavor_tags_en, nose_notes, palate_notes, finish_notes, tasting_notes, tasting_notes_en。`, []);
+- 蘇格蘭 region 僅能是 Islay/Speyside/Highland/Campbeltown/Lowland/Islands；無法確認填 "Unknown"。
+- age_statement 為年份整數或 null；abv、ppm 為數字或 null；cask_type、cask_number 只填照片明確可見的資訊。
+- style_tags 僅能使用標準英文標籤：[Highball, Cask Strength, Single Cask, Non-Chill Filtered, Natural Colour, Peated, Sherry Bomb, Independent Bottler, Mizunara Oak, Wine Cask, Port Finish, Floor Malting, Small Batch]，只選有根據的項目。
+- flavor_scores 包含 peat、sherry、oak、floral、spice、body 六個數值，範圍 1.0–5.0，可有一位小數。`, []);
 
 
   const handlePhotoUpload = async (file: File, target: 'front' | 'back' | 'menu') => {
@@ -211,16 +218,36 @@ bottle_name, bottle_en, distillery, distillery_en, bottler, distillery_city, cou
     }
   };
 
+  const handleMultiplePhotoUpload = async (files: FileList | null) => {
+    if (!files?.length) return;
+    setError('');
+    try {
+      const selected = Array.from(files).slice(0, 10);
+      const compressed = await Promise.all(selected.map(file => compressWhiskyImage(file)));
+      setFrontImg(compressed[0]);
+      setAdditionalImgs(compressed.slice(1));
+      setBackImg(null);
+      setScanItems([]);
+      setActiveIdx(0);
+      const exif = await extractPhotoExif(selected[0]);
+      if (exif.takenAtIso) {
+        setDrankAt(exif.takenAtIso.slice(0, 10));
+        setDateSource('exif');
+      }
+      if (exif.lat !== null && exif.lng !== null) setDrankCoords({ lat: exif.lat, lng: exif.lng });
+    } catch {
+      setError('照片讀取失敗，請換一組照片重試。');
+    }
+  };
+
   const handleRunBottleScan = async () => {
     if (!frontImg) return;
     setError('');
     setScanning(true);
     setScanItems([]);
     try {
-      const images = [
-        { mimeType: frontImg.mimeType, data: frontImg.base64 },
-        ...(backImg ? [{ mimeType: backImg.mimeType, data: backImg.base64 }] : []),
-      ];
+      const allPhotos = [frontImg, ...additionalImgs, ...(backImg ? [backImg] : [])];
+      const images = allPhotos.map(photo => ({ mimeType: photo.mimeType, data: photo.base64 }));
       const res = await fetch('/api/scan', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -266,13 +293,12 @@ bottle_name, bottle_en, distillery, distillery_en, bottler, distillery_city, cou
     try {
       const uploadedPhotos: string[] = [];
       const uploadedPaths: string[] = [];
-      if (frontImg) {
-        const up = await uploadWhiskyPhoto(userId, frontImg, 'front');
-        uploadedPhotos.push(up.url);
-        if (up.path) uploadedPaths.push(up.path);
-      }
-      if (backImg) {
-        const up = await uploadWhiskyPhoto(userId, backImg, 'back');
+      const allPhotos = [frontImg, ...additionalImgs, ...(backImg ? [backImg] : [])].filter((photo): photo is CompressedImage => Boolean(photo));
+      const photoIndexes = item.photo_indices?.length ? item.photo_indices : allPhotos.map((_, index) => index + 1);
+      for (const photoIndex of photoIndexes) {
+        const photo = allPhotos[photoIndex - 1];
+        if (!photo) continue;
+        const up = await uploadWhiskyPhoto(userId, photo, photoIndex === 1 ? 'front' : 'back');
         uploadedPhotos.push(up.url);
         if (up.path) uploadedPaths.push(up.path);
       }
@@ -513,7 +539,7 @@ bottle_name, bottle_en, distillery, distillery_en, bottler, distillery_city, cou
             </button>
           </div>
 
-          <div className="grid grid-cols-4 gap-1 p-1 rounded-2xl bg-tagBg">
+          <div className="grid grid-cols-3 gap-1 p-1 rounded-2xl bg-tagBg">
             <button
               type="button"
               onClick={() => {
@@ -526,19 +552,6 @@ bottle_name, bottle_en, distillery, distillery_en, bottler, distillery_city, cou
             >
               <Camera className="w-3.5 h-3.5 text-amberBrand" />
               {copy.scanBottle}
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setMode('batch');
-                setError('');
-              }}
-              className={`py-2 px-1 rounded-xl text-[10px] sm:text-xs font-semibold inline-flex items-center justify-center gap-1 transition ${
-                mode === 'batch' ? 'bg-surface text-ink shadow-sm' : 'text-ash hover:text-ink'
-              }`}
-            >
-              <Sparkles className="w-3.5 h-3.5 text-amberBrand" />
-              {lang === 'zh' ? '批次辨識' : 'Batch Scan'}
             </button>
             <button
               type="button"
@@ -578,15 +591,7 @@ bottle_name, bottle_en, distillery, distillery_en, bottler, distillery_city, cou
             </div>
           )}
 
-          {mode === 'batch' && (
-            <WhiskyBatchScanWorkspace
-              userId={userId}
-              lang={lang}
-              onSaveWhisky={onSaveWhisky}
-              onClose={onClose}
-              onBack={() => setMode('bottle')}
-            />
-          )}
+
 
           {/* MODE 1: BOTTLE SCAN */}
           {mode === 'bottle' && (
@@ -620,7 +625,7 @@ bottle_name, bottle_en, distillery, distillery_en, bottler, distillery_city, cou
                       <>
                         <Upload className="w-5 h-5 text-amberBrand" />
                         <span className="text-xs font-semibold text-ink">
-                          {lang === 'zh' ? '上傳酒標正面 / 整排品飲照' : 'Front Label / Flight'}
+                          {lang === 'zh' ? '上傳酒標／多瓶照片（最多 10 張）' : 'Bottle Labels / Multiple Bottles'}
                         </span>
                         <span className="text-[10px] text-ash">
                           {lang === 'zh' ? '自動讀取 EXIF 日期與地點' : 'Auto EXIF date & GPS'}
@@ -658,7 +663,7 @@ bottle_name, bottle_en, distillery, distillery_en, bottler, distillery_city, cou
                       <>
                         <Camera className="w-5 h-5 text-ash" />
                         <span className="text-xs font-medium text-ink">
-                          {lang === 'zh' ? '背標 / 桶號特寫（選填）' : 'Back Label (Optional)'}
+                          {lang === 'zh' ? '補充背標照片（選填）' : 'Optional Back Label'}
                         </span>
                         <span className="text-[10px] text-ash">
                           {lang === 'zh' ? '補齊 ABV、桶號與酒廠資訊' : 'For cask #, ABV & details'}
