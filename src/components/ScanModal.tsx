@@ -1,5 +1,6 @@
 'use client';
 
+import dynamic from 'next/dynamic';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   X,
@@ -13,6 +14,8 @@ import {
   MapPin,
   AlertCircle,
   CheckCircle2,
+  ChevronDown,
+  CalendarDays,
 } from 'lucide-react';
 import { UI_COPY } from '@/lib/i18n';
 import { WHISKY_COUNTRIES, getCountryMeta } from '@/lib/whiskyRegions';
@@ -35,15 +38,17 @@ import type {
   WhiskyVisibility,
 } from '@/types/whisky';
 
+const WhiskyBatchScanWorkspace = dynamic(() => import('@/components/WhiskyBatchScanWorkspace'), { ssr: false });
+
 interface ScanModalProps {
   userId: string;
   userEmail?: string;
   existingWhiskies: WhiskyRecord[];
   onClose: () => void;
-  onSaveWhisky: (record: Omit<WhiskyRecord, 'id' | 'created_at'>) => Promise<void>;
+  onSaveWhisky: (record: Omit<WhiskyRecord, 'id' | 'created_at'>, requestId?: string) => Promise<void>;
 }
 
-type ModalMode = 'bottle' | 'menu' | 'manual';
+type ModalMode = 'bottle' | 'batch' | 'menu' | 'manual';
 
 const DEFAULT_SCORES: WhiskyFlavorScores = {
   peat: 2.5,
@@ -143,6 +148,7 @@ export function ScanModal({
 
   const [mode, setMode] = useState<ModalMode>('bottle');
   const [error, setError] = useState('');
+  const [showGeminiRescue, setShowGeminiRescue] = useState(false);
 
   // Shared photo / EXIF state
   const [frontImg, setFrontImg] = useState<CompressedImage | null>(null);
@@ -163,6 +169,10 @@ export function ScanModal({
   const [saving, setSaving] = useState(false);
   const [savedScanIndexes, setSavedScanIndexes] = useState<number[]>([]);
   const [dailyQuota, setDailyQuota] = useState<{ limit: number; used: number; remaining: number } | null>(null);
+
+  useEffect(() => {
+    if (dailyQuota?.remaining === 0) setShowGeminiRescue(true);
+  }, [dailyQuota?.remaining]);
 
   // Editable personal note + Dram Moment for scanned item
   const [scanNote, setScanNote] = useState('');
@@ -616,78 +626,34 @@ bottle_name、bottle_en、group_index（可選）、photo_indices、position_lab
         className="w-full sm:max-w-2xl max-h-[92vh] bg-surface rounded-t-[28px] sm:rounded-[28px] border border-line shadow-2xl flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Header + 3-mode Tabs */}
-        <div className="px-5 pt-4 pb-3 border-b border-line shrink-0 space-y-3">
+        <div className="shrink-0 space-y-3 px-4 pb-3 pt-4 sm:px-5">
           <div className="flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <h2 className="font-serif text-lg font-bold text-ink">
-                {lang === 'zh' ? '記錄一杯威士忌' : 'Log a Dram'}
-              </h2>
-              {userEmail?.trim().toLowerCase() === 'g7huway0310@gmail.com' && (
-                <a href="/admin/usage" className="text-[10px] font-semibold text-amberBrand underline underline-offset-2">AI 使用量</a>
-              )}
-            </div>
-            <button
-              type="button"
-              onClick={onClose}
-              className="p-2 rounded-full bg-canvas border border-line text-ash hover:text-ink"
-              aria-label="Close"
-            >
-              <X className="w-4 h-4" />
-            </button>
+            <h2 className="font-serif text-lg font-bold text-ink">{lang === 'zh' ? '記錄一杯威士忌' : 'Log a Dram'}</h2>
+            <button type="button" onClick={onClose} className="flex h-9 w-9 items-center justify-center rounded-full bg-[#EEE7DE] text-ash" aria-label="Close"><X className="h-4 w-4" /></button>
           </div>
-
-          <div className="grid grid-cols-3 gap-1 p-1 rounded-2xl bg-tagBg">
-            <button
-              type="button"
-              onClick={() => {
-                setMode('bottle');
-                setError('');
-              }}
-              className={`py-2 px-2 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition ${
-                mode === 'bottle' ? 'bg-surface text-ink shadow-sm' : 'text-ash hover:text-ink'
-              }`}
-            >
-              <Camera className="w-3.5 h-3.5 text-amberBrand" />
-              {copy.scanBottle}
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setMode('menu');
-                setError('');
-              }}
-              className={`py-2 px-2 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition ${
-                mode === 'menu' ? 'bg-surface text-ink shadow-sm' : 'text-ash hover:text-ink'
-              }`}
-            >
-              <FileText className="w-3.5 h-3.5 text-amberBrand" />
-              {copy.scanMenu}
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setMode('manual');
-                setError('');
-              }}
-              className={`py-2 px-2 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition ${
-                mode === 'manual' ? 'bg-surface text-ink shadow-sm' : 'text-ash hover:text-ink'
-              }`}
-            >
-              <PenLine className="w-3.5 h-3.5 text-amberBrand" />
-              {copy.manualAdd}
-            </button>
+          <div className="grid grid-cols-4 gap-1 rounded-full bg-[#EEE7DE] p-1">
+            {([
+              { id: 'bottle', label: lang === 'zh' ? '瓶標辨識' : 'Bottle', icon: Camera },
+              { id: 'batch', label: lang === 'zh' ? '批次辨識' : 'Batch', icon: Upload },
+              { id: 'menu', label: lang === 'zh' ? '酒單推薦' : 'Menu', icon: FileText },
+              { id: 'manual', label: lang === 'zh' ? '手動紀錄' : 'Manual', icon: PenLine },
+            ] as const).map((tab) => {
+              const Icon = tab.icon;
+              return <button key={tab.id} type="button" onClick={() => { setMode(tab.id); setError(''); }} className={`flex min-w-0 items-center justify-center gap-1 rounded-full px-1 py-2.5 text-[10px] font-semibold transition-colors sm:text-xs ${mode === tab.id ? 'bg-[#F9F5EF] text-[#4A2D1C] shadow-sm' : 'text-[#927F6D]'}`}><Icon className="h-3.5 w-3.5 shrink-0" /><span className="whitespace-nowrap">{tab.label}</span></button>;
+            })}
           </div>
         </div>
 
         {/* Scrollable Body */}
-        <div className="flex-1 overflow-y-auto px-5 py-5 space-y-4">
+        <div className="flex-1 overflow-y-auto px-4 py-4 pb-[max(24px,env(safe-area-inset-bottom))] space-y-4 sm:px-5">
           {error && (
-            <div className="rounded-2xl bg-copper/10 border border-copper/25 px-4 py-3 text-xs text-copper flex items-start gap-2">
-              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-              <span className="min-w-0 whitespace-pre-wrap break-words">{error}</span>
+            <div role="alert" className="flex items-start gap-2 rounded-2xl bg-[#F3E8DF] px-3.5 py-3 text-xs text-[#8E422D]">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+              <div className="min-w-0 flex-1 whitespace-pre-wrap break-words">{error}</div>
+              <button type="button" onClick={() => setError('')} className="shrink-0 text-[10px] font-semibold underline underline-offset-2">關閉</button>
             </div>
           )}
+          {mode === 'batch' && <WhiskyBatchScanWorkspace userId={userId} lang={lang} onSaveWhisky={onSaveWhisky} onClose={onClose} onBack={() => setMode('bottle')} />}
 
 
 
@@ -711,15 +677,14 @@ bottle_name、bottle_en、group_index（可選）、photo_indices、position_lab
                   <button
                     type="button"
                     onClick={() => frontInputRef.current?.click()}
-                    className="w-full aspect-[4/3] rounded-2xl border-2 border-dashed border-line hover:border-amberBrand bg-canvas overflow-hidden flex flex-col items-center justify-center gap-1.5 transition"
+                    className="relative w-full aspect-[4/3] rounded-2xl border border-dashed border-[#CDBEAE] bg-[#F0E8DE] overflow-hidden flex flex-col items-center justify-center gap-1.5 transition"
                   >
                     {frontImg ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img
-                        src={frontImg.dataUrl}
-                        alt="Front label"
-                        className="w-full h-full object-cover"
-                      />
+                      <>
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={frontImg.dataUrl} alt="Front label" className="h-full w-full object-cover" />
+                        <button type="button" aria-label="移除正標照片" onClick={(event) => { event.stopPropagation(); setFrontImg(null); setAdditionalImgs([]); setScanItems([]); setSavedScanIndexes([]); }} className="absolute right-2 top-2 z-10 flex h-7 w-7 items-center justify-center rounded-full bg-black/65 text-white">×</button>
+                      </>
                     ) : (
                       <>
                         <Upload className="w-5 h-5 text-amberBrand" />
@@ -749,15 +714,14 @@ bottle_name、bottle_en、group_index（可選）、photo_indices、position_lab
                   <button
                     type="button"
                     onClick={() => backInputRef.current?.click()}
-                    className="w-full aspect-[4/3] rounded-2xl border-2 border-dashed border-line hover:border-amberBrand bg-canvas overflow-hidden flex flex-col items-center justify-center gap-1.5 transition"
+                    className="relative w-full aspect-[4/3] rounded-2xl border border-dashed border-[#CDBEAE] bg-[#F0E8DE] overflow-hidden flex flex-col items-center justify-center gap-1.5 transition"
                   >
                     {backImg ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img
-                        src={backImg.dataUrl}
-                        alt="Back label"
-                        className="w-full h-full object-cover"
-                      />
+                      <>
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={backImg.dataUrl} alt="Back label" className="h-full w-full object-cover" />
+                        <button type="button" aria-label="移除背標照片" onClick={(event) => { event.stopPropagation(); setBackImg(null); setScanItems([]); setSavedScanIndexes([]); }} className="absolute right-2 top-2 z-10 flex h-7 w-7 items-center justify-center rounded-full bg-black/65 text-white">×</button>
+                      </>
                     ) : (
                       <>
                         <Camera className="w-5 h-5 text-ash" />
@@ -784,13 +748,6 @@ bottle_name、bottle_en、group_index（可選）、photo_indices、position_lab
                 </div>
               )}
 
-              {dailyQuota && (
-                <div className="flex items-center justify-between rounded-xl bg-canvas px-3 py-2 text-[10px] text-ash">
-                  <span>今日內建 AI 額度</span>
-                  <strong className={dailyQuota.remaining === 0 ? 'text-copper' : 'text-ink'}>{dailyQuota.remaining} / {dailyQuota.limit} 次剩餘</strong>
-                </div>
-              )}
-
               <button
                 type="button"
                 onClick={handleRunBottleScan}
@@ -809,16 +766,17 @@ bottle_name、bottle_en、group_index（可選）、photo_indices、position_lab
                   </>
                 )}
               </button>
+              {dailyQuota && <p className="text-center text-[10px] text-ash">今日剩餘 {dailyQuota.remaining}/{dailyQuota.limit} 次</p>}
 
               {frontImg && (
                 <>
                 {frontImg && <div className="flex items-center justify-between gap-2 text-[11px] text-ash"><span>已選取 {additionalImgs.length + 1 + (backImg ? 1 : 0)} 張照片；AI 將自動判斷正背標配對與不同酒款。</span><button type="button" onClick={() => { setFrontImg(null); setAdditionalImgs([]); setBackImg(null); setScanItems([]); setSavedScanIndexes([]); setActiveIdx(0); }} className="shrink-0 rounded-lg border border-line bg-white px-2 py-1 font-semibold text-ash">移除全部照片</button></div>}
-                <GeminiRescuePanel
-                  files={rescueFiles}
-                  prompt={rescuePrompt}
-                  disabled={scanning || saving}
-                  onParsed={applySingleGeminiRescue}
-                />
+                <div className="overflow-hidden rounded-xl border border-[#D7C7B6] bg-transparent">
+                  <button type="button" onClick={() => setShowGeminiRescue((value) => !value)} aria-expanded={showGeminiRescue} className="flex w-full items-center justify-between px-3 py-3 text-left text-xs font-semibold text-[#6D503A]">
+                    <span>Gemini 外部救援（不扣本站額度）</span><ChevronDown className={`h-4 w-4 transition-transform ${showGeminiRescue ? 'rotate-180' : ''}`} />
+                  </button>
+                  {showGeminiRescue && <div className="border-t border-[#D7C7B6] p-2"><GeminiRescuePanel files={rescueFiles} prompt={rescuePrompt} disabled={scanning || saving} onParsed={applySingleGeminiRescue} /></div>}
+                </div>
                 </>
               )}
 
