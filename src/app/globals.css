@@ -3,6 +3,10 @@
 @tailwind utilities;
 
 @layer base {
+  html {
+    --font-noto-serif-tc: "Noto Serif TC", "Songti TC", "PMingLiU", serif;
+  }
+
   html,
   body {
     background-color: #f8f6f2;

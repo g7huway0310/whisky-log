@@ -166,18 +166,18 @@ export default function GeminiRescuePanel({ files, prompt, disabled = false, tit
         <h3 className="text-xs font-bold text-ink">{title}</h3>
         <p className="mt-1 text-[10px] leading-relaxed text-ash">不呼叫 WhiskyLog 後端 Gemini API，不扣除本站每日額度。iPhone 請在分享選單選「拷貝」，照片與指令會放在同一份分享內容。</p>
       </div>
-      <button type="button" onClick={sharePhotosAndPrompt} disabled={disabled || sharing || files.length === 0} className={`w-full min-h-11 rounded-xl px-3 text-xs font-bold transition-colors disabled:opacity-40 ${hasCopiedPrompt ? 'border border-emerald-200 bg-emerald-50 text-emerald-800' : 'bg-caskDeep text-[#F8EFE4]'}`}>
+      <button type="button" onClick={sharePhotosAndPrompt} disabled={disabled || sharing || files.length === 0} className={`w-full min-h-11 rounded-xl border px-3 text-xs font-bold transition-colors disabled:opacity-40 ${hasCopiedPrompt ? 'border-emerald-300 bg-transparent text-emerald-800' : 'border-[#B9A997] bg-transparent text-[#6D503A]'}`}>
         {sharing ? '正在開啟分享選單…' : hasCopiedPrompt ? '✓ ① 已完成｜重新拷貝照片＋指令' : `① 拷貝照片＋指令（選單點「拷貝」） · ${files.length} 張`}
       </button>
       {notice && <p role="status" className="text-[11px] leading-relaxed text-amberBrand">{notice}</p>}
-      <button type="button" onClick={openGemini} disabled={!shareReady || disabled} className={`w-full min-h-10 rounded-xl px-3 text-xs font-bold transition-colors disabled:opacity-40 ${hasOpenedGemini ? 'border border-emerald-200 bg-emerald-50 text-emerald-800' : hasCopiedPrompt ? 'bg-caskDeep text-[#F8EFE4]' : 'border border-amberBrand/40 bg-white text-amberBrand'}`}>
+      <button type="button" onClick={openGemini} disabled={!shareReady || disabled} className={`w-full min-h-10 rounded-xl border px-3 text-xs font-bold transition-colors disabled:opacity-40 ${hasOpenedGemini ? 'border-emerald-300 bg-transparent text-emerald-800' : 'border-[#B9A997] bg-transparent text-[#6D503A]'}`}>
         {hasOpenedGemini ? '✓ ② 已前往 Gemini｜再次開啟 ↗' : '② 前往 Gemini 貼上 ↗'}
       </button>
       <p className="text-[10px] text-ash">回到本站後，將 Gemini 的 JSON 貼回下方；辨識結果不會自動入庫，仍需人工確認。</p>
       <textarea value={text} onChange={(event) => setText(event.target.value)} rows={4} placeholder="貼上 Gemini 回傳的 JSON（可包含 Markdown 程式碼框）…" className="w-full rounded-xl border border-line bg-white p-3 text-xs font-mono text-ink" />
       <div className="grid grid-cols-2 gap-2">
         <button type="button" onClick={() => void pasteClipboard()} disabled={disabled || parsing} className={`min-h-10 rounded-xl border px-2 text-xs font-semibold transition-colors disabled:opacity-40 ${hasOpenedGemini && !text.trim() ? 'border-amberBrand bg-amberBrand/10 text-amberBrand ring-2 ring-amberBrand/15' : 'border-line bg-white text-ink'}`}>從剪貼簿貼上</button>
-        <button type="button" onClick={() => void parse(text)} disabled={disabled || parsing || !text.trim()} className={`min-h-10 rounded-xl px-2 text-xs font-bold transition-colors disabled:opacity-40 ${text.trim() ? 'bg-caskDeep text-[#F8EFE4]' : 'bg-amberBrand/15 text-amberBrand'}`}>{parsing ? '解析中…' : '解析並填入'}</button>
+        <button type="button" onClick={() => void parse(text)} disabled={disabled || parsing || !text.trim()} className={`min-h-10 rounded-xl border border-[#B9A997] bg-transparent px-2 text-xs font-bold text-[#6D503A] transition-colors disabled:opacity-40`}>{parsing ? '解析中…' : '解析並填入'}</button>
       </div>
       {error && <p role="alert" className="text-xs text-red-600">{error}</p>}
     </section>

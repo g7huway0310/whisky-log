@@ -18,6 +18,8 @@ export interface WhiskyBatchDraftEntry {
   selected: boolean;
   result?: WhiskyScanItem;
   error?: string;
+  uploadedPhotos?: string[];
+  uploadedPaths?: string[];
 }
 
 function openDraftDb(): Promise<IDBDatabase> {

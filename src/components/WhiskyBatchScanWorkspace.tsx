@@ -1,12 +1,12 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Loader2, Plus, Trash2, Upload, Sparkles } from 'lucide-react';
+import { Check, ChevronDown, Loader2, Plus, Trash2, Upload, Sparkles } from 'lucide-react';
 import { compressWhiskyImage, type CompressedImage } from '@/lib/imageUtils';
 import { getCachedWhiskyScan, hashWhiskyBottle, setCachedWhiskyScan } from '@/lib/whiskyScanCache';
 import { blobToDataUrl, loadWhiskyBatchDraft, saveWhiskyBatchDraft, type WhiskyBatchDraftEntry } from '@/lib/whiskyBatchDraft';
 import { extractPhotoExif } from '@/lib/exifUtils';
-import { uploadWhiskyPhoto } from '@/lib/photoStorage';
+import { deleteWhiskyPhotos, uploadWhiskyPhoto } from '@/lib/photoStorage';
 import { normalizeCountryCode } from '@/lib/whiskyRegions';
 import { normalizeStyleTags } from '@/lib/whiskyTags';
 import type { Lang, WhiskyFlavorScores, WhiskyRecord, WhiskyScanItem } from '@/types/whisky';
@@ -27,9 +27,11 @@ type BottleEntry = {
   selected: boolean;
   result?: WhiskyScanItem;
   error?: string;
+  uploadedPhotos?: string[];
+  uploadedPaths?: string[];
 };
 
-type SaveWhisky = (record: Omit<WhiskyRecord, 'id' | 'created_at'>) => Promise<void>;
+type SaveWhisky = (record: Omit<WhiskyRecord, 'id' | 'created_at'>, requestId?: string) => Promise<void>;
 
 const DEFAULT_SCORES: WhiskyFlavorScores = { peat: 2.5, sherry: 3, oak: 3, floral: 3, spice: 3, body: 3 };
 
@@ -104,10 +106,15 @@ export default function WhiskyBatchScanWorkspace({ userId, lang, onSaveWhisky, o
   const [scanning, setScanning] = useState(false);
   const [saving, setSaving] = useState(false);
   const [quota, setQuota] = useState<{ limit: number; used: number; remaining: number; resetAt: string } | null>(null);
+  const [showGeminiRescue, setShowGeminiRescue] = useState(false);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const frontInput = useRef<HTMLInputElement>(null);
   const backInput = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (quota?.remaining === 0) setShowGeminiRescue(true);
+  }, [quota?.remaining]);
 
   useEffect(() => {
     let active = true;
@@ -122,7 +129,7 @@ export default function WhiskyBatchScanWorkspace({ userId, lang, onSaveWhisky, o
           const backDataUrl = await blobToDataUrl(entry.backBlob);
           back = { blob: entry.backBlob, dataUrl: backDataUrl, base64: backDataUrl.split(',')[1] || '', mimeType: entry.backBlob.type || 'image/jpeg', storageExt: entry.backBlob.type === 'image/webp' ? 'webp' : 'jpg', width: 0, height: 0 };
         }
-        return { id: entry.id, front, frontName: entry.frontName, back, backName: entry.backName, drankAt: entry.drankAt, dateSource: entry.dateSource, drankLat: entry.drankLat, drankLng: entry.drankLng, status: entry.status, selected: entry.selected, result: entry.result, error: entry.error } as BottleEntry;
+        return { id: entry.id, front, frontName: entry.frontName, back, backName: entry.backName, drankAt: entry.drankAt, dateSource: entry.dateSource, drankLat: entry.drankLat, drankLng: entry.drankLng, status: entry.status, selected: entry.selected, result: entry.result, error: entry.error, uploadedPhotos: entry.uploadedPhotos, uploadedPaths: entry.uploadedPaths } as BottleEntry;
       }));
       if (!active) return;
       setEntries(restored);
@@ -138,7 +145,7 @@ export default function WhiskyBatchScanWorkspace({ userId, lang, onSaveWhisky, o
     const draft: WhiskyBatchDraftEntry[] = entries.filter(entry => entry.status !== 'saved').map(entry => ({
       id: entry.id, frontBlob: entry.front.blob, frontName: entry.frontName, backBlob: entry.back?.blob, backName: entry.backName,
       drankAt: entry.drankAt, dateSource: entry.dateSource, drankLat: entry.drankLat, drankLng: entry.drankLng,
-      status: entry.status === 'scanning' ? 'ready' : entry.status, selected: entry.selected, result: entry.result, error: entry.error,
+      status: entry.status === 'scanning' ? 'ready' : entry.status, selected: entry.selected, result: entry.result, error: entry.error, uploadedPhotos: entry.uploadedPhotos, uploadedPaths: entry.uploadedPaths,
     }));
     void saveWhiskyBatchDraft(userId, draft).catch(() => setNotice('本機草稿儲存失敗；請先不要關閉此工作台，以免未入庫資料遺失。'));
   }, [entries, userId, draftReady]);
@@ -376,74 +383,108 @@ bottle_name, bottle_en, group_index, photo_indices, position_label, distillery, 
     setSaving(true);
     setError('');
     let saved = 0;
+    const failures: string[] = [];
     try {
       for (const entry of targets) {
         const item = entry.result!;
-        const uploadedPhotos: string[] = [];
-        const uploadedPaths: string[] = [];
-        const frontUpload = await uploadWhiskyPhoto(userId, entry.front, 'front');
-        uploadedPhotos.push(frontUpload.url);
-        if (frontUpload.path) uploadedPaths.push(frontUpload.path);
-        if (entry.back) {
-          const backUpload = await uploadWhiskyPhoto(userId, entry.back, 'back');
-          uploadedPhotos.push(backUpload.url);
-          if (backUpload.path) uploadedPaths.push(backUpload.path);
+        let uploadedPhotos = [...(entry.uploadedPhotos || [])];
+        let uploadedPaths = [...(entry.uploadedPaths || [])];
+        try {
+          // Reuse already-uploaded files after a database save failure. This prevents
+          // every retry from generating another pair of Storage objects.
+          if (!uploadedPhotos.length) {
+            const frontUpload = await uploadWhiskyPhoto(userId, entry.front, 'front');
+            uploadedPhotos.push(frontUpload.url);
+            if (frontUpload.path) uploadedPaths.push(frontUpload.path);
+            if (entry.back) {
+              const backUpload = await uploadWhiskyPhoto(userId, entry.back, 'back');
+              uploadedPhotos.push(backUpload.url);
+              if (backUpload.path) uploadedPaths.push(backUpload.path);
+            }
+            setEntries(current => current.map(candidate => candidate.id === entry.id
+              ? { ...candidate, uploadedPhotos, uploadedPaths }
+              : candidate));
+          }
+
+          await onSaveWhisky({
+            user_id: userId,
+            bottle_name: item.bottle_name,
+            bottle_en: item.bottle_en,
+            distillery: item.distillery || 'Unknown Distillery',
+            distillery_en: item.distillery_en,
+            bottler: item.bottler || 'Unknown',
+            distillery_city: item.distillery_city,
+            distillery_lat: item.distillery_lat ?? null,
+            distillery_lng: item.distillery_lng ?? null,
+            country_code: item.country_code,
+            region: item.region || 'Unknown',
+            whisky_type: item.whisky_type || 'Unknown',
+            age_statement: item.age_statement,
+            cask_type: item.cask_type || '',
+            cask_number: item.cask_number,
+            abv: item.abv,
+            ppm: item.ppm ?? null,
+            style_tags: item.style_tags || [],
+            serving_style: item.serving_style,
+            food_pairing: item.food_pairing || [],
+            distillery_story: item.distillery_story,
+            fav: false,
+            flavor_scores: item.flavor_scores || DEFAULT_SCORES,
+            flavor_tags: item.flavor_tags || [],
+            flavor_tags_en: item.flavor_tags_en || [],
+            nose_notes: item.nose_notes,
+            palate_notes: item.palate_notes,
+            finish_notes: item.finish_notes,
+            note: item.tasting_notes || '',
+            tasting_notes_en: item.tasting_notes_en,
+            photos: uploadedPhotos,
+            photo_paths: uploadedPaths,
+            drank_at: entry.drankAt,
+            drank_location: undefined,
+            drank_lat: entry.drankLat,
+            drank_lng: entry.drankLng,
+            date_source: entry.dateSource,
+            visibility: 'private',
+            is_public: false,
+            allow_comments: true,
+            public_nickname: '',
+            public_city: '',
+            public_blurb: '',
+            approx_lat: null,
+            approx_lng: null,
+            ai_raw_data: item as unknown as Record<string, unknown>,
+          }, entry.id);
+          setEntries(current => current.map(candidate => candidate.id === entry.id
+            ? { ...candidate, status: 'saved', uploadedPhotos: undefined, uploadedPaths: undefined, error: undefined }
+            : candidate));
+          saved += 1;
+        } catch (reason) {
+          const message = reason instanceof Error ? reason.message : '儲存失敗';
+          // If Storage upload itself failed, remove only the partial uploads from this
+          // attempt. If the database call failed, retain uploaded paths for safe retry.
+          const uploadWasIncomplete = uploadedPhotos.length < (entry.back ? 2 : 1);
+          if (uploadWasIncomplete && uploadedPaths.length) {
+            try {
+              await deleteWhiskyPhotos(uploadedPaths);
+              uploadedPhotos = [];
+              uploadedPaths = [];
+            } catch {
+              failures.push(`${entry.frontName}：${message}（部分照片清理失敗，請檢查 Storage）`);
+            }
+          }
+          setEntries(current => current.map(candidate => candidate.id === entry.id
+            ? { ...candidate, status: 'success', uploadedPhotos, uploadedPaths, error: message }
+            : candidate));
+          failures.push(`${entry.frontName}：${message}`);
         }
-        await onSaveWhisky({
-          user_id: userId,
-          bottle_name: item.bottle_name,
-          bottle_en: item.bottle_en,
-          distillery: item.distillery || 'Unknown Distillery',
-          distillery_en: item.distillery_en,
-          bottler: item.bottler || 'Unknown',
-          distillery_city: item.distillery_city,
-          distillery_lat: item.distillery_lat ?? null,
-          distillery_lng: item.distillery_lng ?? null,
-          country_code: item.country_code,
-          region: item.region || 'Unknown',
-          whisky_type: item.whisky_type || 'Unknown',
-          age_statement: item.age_statement,
-          cask_type: item.cask_type || '',
-          cask_number: item.cask_number,
-          abv: item.abv,
-          ppm: item.ppm ?? null,
-          style_tags: item.style_tags || [],
-          serving_style: item.serving_style,
-          food_pairing: item.food_pairing || [],
-          distillery_story: item.distillery_story,
-          fav: false,
-          flavor_scores: item.flavor_scores || DEFAULT_SCORES,
-          flavor_tags: item.flavor_tags || [],
-          flavor_tags_en: item.flavor_tags_en || [],
-          nose_notes: item.nose_notes,
-          palate_notes: item.palate_notes,
-          finish_notes: item.finish_notes,
-          note: item.tasting_notes || '',
-          tasting_notes_en: item.tasting_notes_en,
-          photos: uploadedPhotos,
-          photo_paths: uploadedPaths,
-          drank_at: entry.drankAt,
-          drank_location: undefined,
-          drank_lat: entry.drankLat,
-          drank_lng: entry.drankLng,
-          date_source: entry.dateSource,
-          visibility: 'private',
-          is_public: false,
-          allow_comments: true,
-          public_nickname: '',
-          public_city: '',
-          public_blurb: '',
-          approx_lat: null,
-          approx_lng: null,
-          ai_raw_data: item as unknown as Record<string, unknown>,
-        });
-        setEntries(current => current.map(candidate => candidate.id === entry.id ? { ...candidate, status: 'saved' } : candidate));
-        saved += 1;
       }
-      setNotice(`已成功將 ${saved} 支威士忌收入圖鑑。`);
-      if (saved === targets.length) window.setTimeout(onClose, 650);
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : `已儲存 ${saved} 支，剩餘項目儲存失敗；可重試未入庫項目。`);
+      if (saved === targets.length) {
+        setNotice(`已成功將 ${saved} 支威士忌收入圖鑑。`);
+        window.setTimeout(onClose, 650);
+      } else if (saved > 0) {
+        setNotice(`本次成功入庫 ${saved}/${targets.length} 支；失敗項目已保留辨識結果與已上傳照片，可安全重試。`);
+      }
+      if (failures.length) setError(failures.join('；'));
     } finally {
       setSaving(false);
     }
@@ -527,7 +568,14 @@ bottle_name, bottle_en, group_index, photo_indices, position_label, distillery, 
       {notice && <p role="status" className="rounded-xl bg-emerald-50 px-3 py-2 text-[11px] text-emerald-800">{notice}</p>}
       {error && <p role="alert" className="rounded-xl bg-red-50 px-3 py-2 text-[11px] text-red-700">{error}</p>}
 
-      {pendingEntries.length > 0 && <GeminiRescuePanel files={photoFiles} prompt={rescuePrompt} disabled={scanning || saving || loadingPhotos} onParsed={applyRescue} />}
+      {pendingEntries.length > 0 && (
+        <section className="overflow-hidden rounded-xl border border-[#D7C7B6]">
+          <button type="button" onClick={() => setShowGeminiRescue(value => !value)} aria-expanded={showGeminiRescue} className="flex w-full items-center justify-between px-3 py-3 text-left text-xs font-semibold text-[#6D503A]">
+            <span>Gemini 外部救援（不扣本站額度）</span><ChevronDown className={`h-4 w-4 transition-transform ${showGeminiRescue ? 'rotate-180' : ''}`} />
+          </button>
+          {showGeminiRescue && <div className="border-t border-[#D7C7B6] p-2"><GeminiRescuePanel files={photoFiles} prompt={rescuePrompt} disabled={scanning || saving || loadingPhotos} onParsed={applyRescue} /></div>}
+        </section>
+      )}
 
       <button type="button" onClick={onBack} disabled={scanning || saving} className="w-full min-h-10 rounded-xl border border-line bg-white text-xs font-semibold text-ash disabled:opacity-40">返回單瓶紀錄</button>
     </div>
