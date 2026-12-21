@@ -98,9 +98,6 @@ export function WhiskyLibraryApp({
   const [whiskies, setWhiskies] = useState<WhiskyRecord[]>(initialWhiskies);
   const [activeTab, setActiveTab] = useState<ActiveTab>('library');
   const [showSettings, setShowSettings] = useState(false);
-  const [showSearch, setShowSearch] = useState(false);
-  const [summaryPage, setSummaryPage] = useState(0);
-  const [summaryTouchStart, setSummaryTouchStart] = useState<number | null>(null);
   const [search, setSearch] = useState('');
   const deferredSearch = useDeferredValue(search);
   const [favOnly, setFavOnly] = useState(false);
@@ -426,11 +423,9 @@ export function WhiskyLibraryApp({
             <span className="hidden text-[10px] text-ash sm:inline">{copy.bottlesCount(whiskies.length)}</span>
           </div>
           <div className="flex items-center gap-1">
-            <button type="button" onClick={() => setShowSearch((value) => !value)} aria-label="搜尋" className="flex h-9 w-9 items-center justify-center rounded-full text-ink/75 transition hover:bg-[#EDE5DB]"><Search className="h-[18px] w-[18px]" /></button>
             <button type="button" onClick={() => setShowSettings(true)} aria-label="設定" className="flex h-9 w-9 items-center justify-center rounded-full text-ink/75 transition hover:bg-[#EDE5DB]"><Settings className="h-[18px] w-[18px]" /></button>
           </div>
         </div>
-        {showSearch && <div className="mx-auto max-w-3xl px-4 pb-3 sm:px-6"><div className="relative"><Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ash" /><input autoFocus value={search} onChange={(event) => setSearch(event.target.value)} placeholder={lang === 'zh' ? '搜尋酒名、酒廠、產區或風味…' : 'Search bottle, distillery, region or flavor…'} className="h-10 w-full rounded-full bg-[#EEE7DE] pl-10 pr-10 text-sm text-ink outline-none placeholder:text-ash/80 focus:ring-1 focus:ring-[#8A6245]" /><button type="button" onClick={() => { setSearch(''); setShowSearch(false); }} className="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full text-ash"><X className="h-4 w-4" /></button></div></div>}
       </header>
 
       {/* Main Column */}
@@ -462,24 +457,19 @@ export function WhiskyLibraryApp({
         {/* TAB 1: LIBRARY */}
         {activeTab === 'library' && (
           <>
-            <section onTouchStart={(event) => setSummaryTouchStart(event.touches[0]?.clientX ?? null)} onTouchEnd={(event) => { if (summaryTouchStart !== null) { const delta = event.changedTouches[0].clientX - summaryTouchStart; if (delta < -28) setSummaryPage(1); if (delta > 28) setSummaryPage(0); } setSummaryTouchStart(null); }} className="relative overflow-hidden rounded-[22px] bg-[#EDE4D8] px-4 py-3.5">
-              <div className="min-h-[62px]">
-                {summaryPage === 0 ? (
-                  <div className="flex items-center gap-4">
-                    <div className="relative flex h-[58px] w-[58px] shrink-0 items-center justify-center rounded-full border-[5px] border-[#D3C2AF]">
-                      <svg viewBox="0 0 58 58" className="absolute inset-[-5px] h-[58px] w-[58px] -rotate-90"><circle cx="29" cy="29" r="24" fill="none" stroke="#68442D" strokeWidth="5" strokeDasharray={`${Math.min(1, whiskies.filter((w) => (w.drank_at || '').slice(0, 7) === new Date().toISOString().slice(0, 7)).length / 10) * 151} 151`} strokeLinecap="round" /></svg>
-                      <span className="text-xs font-bold tabular-nums text-[#4A2D1C]">{Math.min(10, whiskies.filter((w) => (w.drank_at || '').slice(0, 7) === new Date().toISOString().slice(0, 7)).length)}/10</span>
-                    </div>
-                    <div><p className="text-[10px] text-[#806A58]">{lang === 'zh' ? '本月品飲目標' : 'Monthly tasting goal'}</p><p className="mt-0.5 text-sm font-bold text-[#432B1C]">{whiskies.filter((w) => (w.drank_at || '').slice(0, 7) === new Date().toISOString().slice(0, 7)).length} / 10 {lang === 'zh' ? '杯' : 'drams'}</p></div>
-                  </div>
-                ) : (
-                  <div className="flex h-[62px] flex-col justify-center">
-                    <p className="text-[10px] text-[#806A58]">{lang === 'zh' ? '你的代表風味' : 'Your signature notes'}</p>
-                    <p className="mt-1 text-sm font-bold text-[#432B1C]">橡木香草 <span className="font-medium text-[#806A58]">{(whiskies.length ? whiskies.reduce((sum, whisky) => sum + Number(whisky.flavor_scores?.oak ?? 3), 0) / whiskies.length : 3).toFixed(1)}</span><span className="mx-2 text-[#B9A997]">·</span>花果蜜甜 <span className="font-medium text-[#806A58]">{(whiskies.length ? whiskies.reduce((sum, whisky) => sum + Number(whisky.flavor_scores?.floral ?? 3), 0) / whiskies.length : 3).toFixed(1)}</span></p>
-                  </div>
-                )}
+            <section aria-label={lang === 'zh' ? '搜尋酒款' : 'Search whiskies'} className="space-y-2 rounded-[22px] border border-[#E5D9CC] bg-[#F8F4EE] p-3.5">
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-3.5 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-[#8A715C]" />
+                <input type="search" value={search} onChange={(event) => setSearch(event.target.value)}
+                  aria-label={lang === 'zh' ? '搜尋酒名、酒廠、產國、產區、酒桶與風味' : 'Search bottle, distillery, country, region, cask and tasting notes'}
+                  placeholder={lang === 'zh' ? '搜尋酒名、酒廠、產國、產區、酒桶、風味…' : 'Search bottle, distillery, country, region, cask, flavor…'}
+                  className="h-12 w-full rounded-xl border border-transparent bg-[#EEE6DC] pl-11 pr-12 text-base text-[#3A2418] outline-none transition placeholder:text-[#9A8775] focus:border-[#CDBBA8] focus:bg-white" />
+                {search && <button type="button" onClick={() => setSearch('')} aria-label={lang === 'zh' ? '清除搜尋' : 'Clear search'} className="absolute right-1 top-1/2 grid h-10 w-10 -translate-y-1/2 place-items-center rounded-lg text-[#8A715C] transition hover:bg-[#E4D8CB]"><X className="h-4 w-4" /></button>}
               </div>
-              <div className="mt-2 flex items-center justify-center gap-1.5"><button type="button" onClick={() => setSummaryPage(0)} aria-label="摘要一" className={`h-1.5 rounded-full transition-all ${summaryPage === 0 ? 'w-4 bg-[#68442D]' : 'w-1.5 bg-[#B9A997]'}`} /><button type="button" onClick={() => setSummaryPage(1)} aria-label="摘要二" className={`h-1.5 rounded-full transition-all ${summaryPage === 1 ? 'w-4 bg-[#68442D]' : 'w-1.5 bg-[#B9A997]'}`} /></div>
+              <div className="flex min-h-6 items-center justify-between gap-2 px-1 text-[11px] text-[#8A715C]">
+                <span>{hasActiveFilters ? (lang === 'zh' ? '符合篩選的酒款' : 'Matching whiskies') : (lang === 'zh' ? '我的品飲紀錄' : 'My tasting records')}</span>
+                <span className="shrink-0 tabular-nums font-medium">{filteredWhiskies.length} / {whiskies.length}</span>
+              </div>
             </section>
 
             <section className="-mx-4 overflow-x-auto px-4 no-scrollbar sm:mx-0 sm:px-0">
