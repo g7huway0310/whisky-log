@@ -20,6 +20,7 @@ import { WHISKY_STYLE_TAGS, WHISKY_TYPES, formatStyleTag, formatWhiskyType } fro
 import { compressWhiskyImage, type CompressedImage } from '@/lib/imageUtils';
 import { extractPhotoExif } from '@/lib/exifUtils';
 import { uploadWhiskyPhoto } from '@/lib/photoStorage';
+import { formatWhiskySaveError } from '@/lib/whiskySaveErrors';
 import { blurCoord, loadCheersProfile, saveCheersProfile } from '@/lib/cheersUtils';
 import { useLang } from '@/components/LangProvider';
 import { HexRadar } from '@/components/HexRadar';
@@ -52,6 +53,74 @@ const DEFAULT_SCORES: WhiskyFlavorScores = {
   spice: 3.0,
   body: 3.5,
 };
+
+function nullableNumber(value: unknown): number | null {
+  if (value === null || value === undefined || value === '') return null;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function stringArray(value: unknown): string[] {
+  return Array.isArray(value)
+    ? value.filter((entry): entry is string => typeof entry === 'string').map((entry) => entry.trim()).filter(Boolean)
+    : [];
+}
+
+function sanitizeWhiskyScanItem(item: WhiskyScanItem): WhiskyScanItem {
+  const rawScores = item.flavor_scores && typeof item.flavor_scores === 'object'
+    ? item.flavor_scores as unknown as Record<string, unknown>
+    : {};
+  const score = (key: keyof WhiskyFlavorScores) => {
+    const parsed = nullableNumber(rawScores[key]);
+    return parsed === null ? DEFAULT_SCORES[key] : Math.min(5, Math.max(1, parsed));
+  };
+  const countryCodes: CountryCode[] = ['SCOTLAND', 'JAPAN', 'TAIWAN', 'USA', 'IRELAND', 'INDIA', 'CANADA', 'OTHER'];
+  const raw = item as unknown as Record<string, unknown>;
+  const text = (key: string, fallback = '') => typeof raw[key] === 'string' ? String(raw[key]).trim() : fallback;
+
+  return {
+    ...item,
+    bottle_name: text('bottle_name', 'Unknown'),
+    bottle_en: text('bottle_en', text('bottle_name', 'Unknown')),
+    distillery: text('distillery', 'Unknown Distillery'),
+    distillery_en: text('distillery_en') || undefined,
+    bottler: text('bottler', 'Unknown'),
+    distillery_city: text('distillery_city') || undefined,
+    distillery_lat: nullableNumber(raw.distillery_lat),
+    distillery_lng: nullableNumber(raw.distillery_lng),
+    country_code: countryCodes.includes(raw.country_code as CountryCode) ? raw.country_code as CountryCode : 'OTHER',
+    region: text('region', 'Unknown'),
+    whisky_type: text('whisky_type', 'Unknown'),
+    age_statement: nullableNumber(raw.age_statement),
+    cask_type: text('cask_type', 'Unknown'),
+    cask_number: text('cask_number') || undefined,
+    abv: nullableNumber(raw.abv),
+    ppm: nullableNumber(raw.ppm),
+    style_tags: stringArray(raw.style_tags),
+    serving_style: text('serving_style') || undefined,
+    food_pairing: stringArray(raw.food_pairing),
+    distillery_story: text('distillery_story') || undefined,
+    flavor_scores: {
+      peat: score('peat'),
+      sherry: score('sherry'),
+      oak: score('oak'),
+      floral: score('floral'),
+      spice: score('spice'),
+      body: score('body'),
+    },
+    flavor_tags: stringArray(raw.flavor_tags),
+    flavor_tags_en: stringArray(raw.flavor_tags_en),
+    nose_notes: text('nose_notes') || undefined,
+    palate_notes: text('palate_notes') || undefined,
+    finish_notes: text('finish_notes') || undefined,
+    tasting_notes: text('tasting_notes') || undefined,
+    tasting_notes_en: text('tasting_notes_en') || undefined,
+    photo_indices: Array.isArray(raw.photo_indices)
+      ? raw.photo_indices.map(Number).filter((value) => Number.isInteger(value) && value > 0)
+      : [],
+  };
+}
+
 
 export function ScanModal({
   userId,
@@ -300,10 +369,11 @@ bottle_name、bottle_en、group_index（可選）、photo_indices、position_lab
     setSaving(true);
     setError('');
     try {
+      const cleanItem = sanitizeWhiskyScanItem(item);
       const uploadedPhotos: string[] = [];
       const uploadedPaths: string[] = [];
       const allPhotos = [frontImg, ...additionalImgs, ...(backImg ? [backImg] : [])].filter((photo): photo is CompressedImage => Boolean(photo));
-      const photoIndexes = item.photo_indices?.length ? item.photo_indices : allPhotos.map((_, index) => index + 1);
+      const photoIndexes = cleanItem.photo_indices?.length ? cleanItem.photo_indices : allPhotos.map((_, index) => index + 1);
       for (const photoIndex of photoIndexes) {
         const photo = allPhotos[photoIndex - 1];
         if (!photo) continue;
@@ -314,37 +384,37 @@ bottle_name、bottle_en、group_index（可選）、photo_indices、position_lab
 
       await onSaveWhisky({
         user_id: userId,
-        bottle_name: item.bottle_name,
-        bottle_en: item.bottle_en,
-        distillery: item.distillery,
-        distillery_en: item.distillery_en,
-        bottler: item.bottler || 'OB',
-        distillery_city: item.distillery_city,
-        distillery_lat: item.distillery_lat ?? null,
-        distillery_lng: item.distillery_lng ?? null,
-        country_code: item.country_code,
-        region: item.region,
-        whisky_type: item.whisky_type,
-        age_statement: item.age_statement,
-        cask_type: item.cask_type,
-        cask_number: item.cask_number,
-        abv: item.abv,
-        ppm: item.ppm ?? null,
+        bottle_name: cleanItem.bottle_name,
+        bottle_en: cleanItem.bottle_en,
+        distillery: cleanItem.distillery,
+        distillery_en: cleanItem.distillery_en,
+        bottler: cleanItem.bottler || 'OB',
+        distillery_city: cleanItem.distillery_city,
+        distillery_lat: cleanItem.distillery_lat ?? null,
+        distillery_lng: cleanItem.distillery_lng ?? null,
+        country_code: cleanItem.country_code,
+        region: cleanItem.region,
+        whisky_type: cleanItem.whisky_type,
+        age_statement: cleanItem.age_statement,
+        cask_type: cleanItem.cask_type,
+        cask_number: cleanItem.cask_number,
+        abv: cleanItem.abv,
+        ppm: cleanItem.ppm ?? null,
         style_tags: scanHighball
-          ? Array.from(new Set(['Highball', ...(item.style_tags || [])]))
-          : (item.style_tags || []).filter((t) => t.toLowerCase() !== 'highball'),
-        serving_style: item.serving_style,
-        food_pairing: item.food_pairing || [],
-        distillery_story: item.distillery_story,
+          ? Array.from(new Set(['Highball', ...(cleanItem.style_tags || [])]))
+          : (cleanItem.style_tags || []).filter((t) => t.toLowerCase() !== 'highball'),
+        serving_style: cleanItem.serving_style,
+        food_pairing: cleanItem.food_pairing || [],
+        distillery_story: cleanItem.distillery_story,
         fav: false,
-        flavor_scores: item.flavor_scores,
-        flavor_tags: item.flavor_tags || [],
-        flavor_tags_en: item.flavor_tags_en || [],
-        nose_notes: item.nose_notes,
-        palate_notes: item.palate_notes,
-        finish_notes: item.finish_notes,
-        note: scanNote.trim() || item.tasting_notes || '',
-        tasting_notes_en: item.tasting_notes_en,
+        flavor_scores: cleanItem.flavor_scores,
+        flavor_tags: cleanItem.flavor_tags || [],
+        flavor_tags_en: cleanItem.flavor_tags_en || [],
+        nose_notes: cleanItem.nose_notes,
+        palate_notes: cleanItem.palate_notes,
+        finish_notes: cleanItem.finish_notes,
+        note: scanNote.trim() || cleanItem.tasting_notes || '',
+        tasting_notes_en: cleanItem.tasting_notes_en,
         dram_with: dramWith.trim() || undefined,
         dram_place: dramPlace.trim() || undefined,
         dram_quote: dramQuote.trim() || undefined,
@@ -391,7 +461,7 @@ bottle_name、bottle_en、group_index（可選）、photo_indices、position_lab
         onClose();
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : '儲存失敗');
+      setError(formatWhiskySaveError(err, '瓶標辨識紀錄儲存'));
     } finally {
       setSaving(false);
     }
@@ -519,7 +589,7 @@ bottle_name、bottle_en、group_index（可選）、photo_indices、position_lab
       }
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : '儲存失敗');
+      setError(formatWhiskySaveError(err, '手動紀錄儲存'));
     } finally {
       setSaving(false);
     }
