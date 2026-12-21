@@ -74,10 +74,107 @@ export function MyProfileView({ whiskies, userEmail, onSelectWhisky }: Props) {
       ? `我的 WhiskyLog 風味檔案｜${whiskies.length} 支威士忌｜平均酒精度 ${stats.avgAbv}%｜最愛產區 ${stats.topRegion}`
       : `My WhiskyLog taste profile | ${whiskies.length} whiskies | Avg ABV ${stats.avgAbv}% | Favorite region ${stats.topRegion}`;
     try {
-      if (navigator.share) await navigator.share({ title: 'WhiskyLog', text: message, url: window.location.origin });
-      else await navigator.clipboard.writeText(message);
+      const canvas = document.createElement('canvas');
+      canvas.width = 1080;
+      canvas.height = 1350;
+      const context = canvas.getContext('2d');
+      if (!context) throw new Error('Canvas unavailable');
+
+      context.fillStyle = '#F5EFE6';
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      context.fillStyle = '#4A2D1C';
+      context.fillRect(0, 0, canvas.width, 18);
+      context.textAlign = 'left';
+      context.fillStyle = '#806047';
+      context.font = '600 30px sans-serif';
+      context.fillText('WHISKYLOG  /  TASTE JOURNAL', 88, 105);
+      context.fillStyle = '#3A2418';
+      context.font = '700 72px serif';
+      context.fillText(lang === 'zh' ? '我的風味輪廓' : 'My Taste Profile', 88, 220);
+      context.font = '500 38px sans-serif';
+      context.fillStyle = '#806047';
+      context.fillText(nickname.slice(0, 24), 88, 292);
+
+      context.fillStyle = '#E8DCCE';
+      context.fillRect(88, 360, 904, 190);
+      context.fillStyle = '#806047';
+      context.font = '500 24px sans-serif';
+      context.fillText(lang === 'zh' ? '收藏酒款' : 'WHISKIES LOGGED', 128, 420);
+      context.fillStyle = '#3A2418';
+      context.font = '700 68px sans-serif';
+      context.fillText(String(whiskies.length), 128, 500);
+      context.fillStyle = '#806047';
+      context.font = '500 24px sans-serif';
+      context.fillText(lang === 'zh' ? '平均酒精度' : 'AVG ABV', 430, 420);
+      context.fillStyle = '#3A2418';
+      context.font = '700 48px sans-serif';
+      context.fillText(stats.avgAbv === '—' ? '—' : `${stats.avgAbv}%`, 430, 500);
+      context.fillStyle = '#806047';
+      context.font = '500 24px sans-serif';
+      context.fillText(lang === 'zh' ? '最常品飲產區' : 'TOP REGION', 710, 420);
+      context.fillStyle = '#3A2418';
+      context.font = '700 34px sans-serif';
+      context.fillText(stats.topRegion.slice(0, 12), 710, 500);
+
+      const axes = lang === 'zh'
+        ? ['泥煤', '雪莉', '橡木', '花果', '辛香', '酒體']
+        : ['PEAT', 'SHERRY', 'OAK', 'FLORAL', 'SPICE', 'BODY'];
+      const values = [stats.scores.peat, stats.scores.sherry, stats.scores.oak, stats.scores.floral, stats.scores.spice, stats.scores.body];
+      const cx = 540, cy = 900, radius = 245;
+      context.strokeStyle = '#D4C4B2';
+      context.lineWidth = 2;
+      for (const level of [0.25, 0.5, 0.75, 1]) {
+        context.beginPath();
+        axes.forEach((_, index) => {
+          const angle = index * Math.PI / 3 - Math.PI / 2;
+          const x = cx + Math.cos(angle) * radius * level;
+          const y = cy + Math.sin(angle) * radius * level;
+          if (index === 0) context.moveTo(x, y); else context.lineTo(x, y);
+        });
+        context.closePath();
+        context.stroke();
+      }
+      context.beginPath();
+      const points = values.map((value, index) => {
+        const angle = index * Math.PI / 3 - Math.PI / 2;
+        return { x: cx + Math.cos(angle) * radius * value / 5, y: cy + Math.sin(angle) * radius * value / 5 };
+      });
+      points.forEach((point, index) => { if (index === 0) context.moveTo(point.x, point.y); else context.lineTo(point.x, point.y); });
+      context.closePath();
+      context.fillStyle = 'rgba(139, 93, 58, 0.20)';
+      context.strokeStyle = '#765037';
+      context.lineWidth = 5;
+      context.fill();
+      context.stroke();
+      context.fillStyle = '#6D503A';
+      context.font = '600 24px sans-serif';
+      context.textAlign = 'center';
+      axes.forEach((axis, index) => {
+        const angle = index * Math.PI / 3 - Math.PI / 2;
+        context.fillText(axis, cx + Math.cos(angle) * (radius + 55), cy + Math.sin(angle) * (radius + 55));
+      });
+      context.textAlign = 'left';
+      context.fillStyle = '#806047';
+      context.font = '500 22px sans-serif';
+      context.fillText('Log. Learn. Love your whisky.', 88, 1260);
+      context.textAlign = 'right';
+      context.fillText(new Date().getFullYear().toString(), 992, 1260);
+
+      const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
+      if (!blob) throw new Error('Unable to render taste card');
+      const file = new File([blob], 'whiskylog-taste-profile.png', { type: 'image/png' });
+      if (navigator.share && navigator.canShare?.({ files: [file] })) {
+        await navigator.share({ title: 'WhiskyLog · Taste Profile', text: message, files: [file] });
+      } else {
+        const url = URL.createObjectURL(blob);
+        const anchor = document.createElement('a');
+        anchor.href = url;
+        anchor.download = 'whiskylog-taste-profile.png';
+        anchor.click();
+        URL.revokeObjectURL(url);
+      }
     } catch {
-      // Share sheet dismissal is not an error.
+      try { await navigator.clipboard.writeText(message); } catch { /* Clipboard unavailable */ }
     }
   };
 
