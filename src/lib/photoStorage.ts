@@ -1,5 +1,6 @@
 import { createClient, hasSupabaseConfig } from '@/lib/supabase/client';
 import type { CompressedImage } from '@/lib/imageUtils';
+import { ensureWhiskySession, WhiskySaveError } from '@/lib/whiskySaveErrors';
 
 export interface UploadedPhoto {
   url: string;
@@ -16,6 +17,7 @@ export async function uploadWhiskyPhoto(
   }
 
   const supabase = createClient();
+  await ensureWhiskySession(supabase, '圖片上傳前 Session 檢查');
   const filePrefix = prefix ? `${prefix}-` : '';
   const fileName = `${userId}/${filePrefix}${crypto.randomUUID()}.${img.storageExt}`;
 
@@ -27,7 +29,14 @@ export async function uploadWhiskyPhoto(
       upsert: false,
     });
 
-  if (error) throw error;
+  if (error) {
+    throw new WhiskySaveError(
+      'Supabase Storage 圖片上傳',
+      error.message,
+      Number(error.statusCode) || undefined,
+      error.name
+    );
+  }
 
   const { data } = supabase.storage.from('whisky-photos').getPublicUrl(fileName);
   return { url: data.publicUrl, path: fileName };
