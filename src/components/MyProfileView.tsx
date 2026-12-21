@@ -4,6 +4,7 @@ import dynamic from 'next/dynamic';
 import { useEffect, useMemo, useState } from 'react';
 import { CalendarDays, Camera, ChevronRight, Share2, UserRound, Wine } from 'lucide-react';
 import { HexRadar } from '@/components/HexRadar';
+import { AnnualWhiskyRecap } from '@/components/AnnualWhiskyRecap';
 import { formatRegionLabel } from '@/lib/whiskyRegions';
 import { loadCheersProfile, saveCheersProfile } from '@/lib/cheersUtils';
 import { useLang } from '@/components/LangProvider';
@@ -27,6 +28,7 @@ const EMPTY_SCORES: WhiskyFlavorScores = { peat: 3, sherry: 3, oak: 3, floral: 3
 export function MyProfileView({ whiskies, userEmail, onSelectWhisky }: Props) {
   const { lang } = useLang();
   const [section, setSection] = useState<Section>('flavor');
+  const [showAnnualRecap, setShowAnnualRecap] = useState(false);
   const [profile, setProfile] = useState<CheersProfile>(() => ({ nickname: userEmail?.split('@')[0] || '', city: '', approxLat: null, approxLng: null }));
   const [editingProfile, setEditingProfile] = useState(false);
   const [draftNickname, setDraftNickname] = useState('');
@@ -195,8 +197,10 @@ export function MyProfileView({ whiskies, userEmail, onSelectWhisky }: Props) {
 
   return (
     <>
-    <div className="space-y-5">
-      <button type="button" onClick={() => setSection('timeline')} className="flex w-full items-center justify-between rounded-full bg-[#EDE4D8] px-4 py-3 text-left text-xs font-semibold text-[#6E3D24]">
+    {showAnnualRecap ? (
+      <AnnualWhiskyRecap whiskies={whiskies} onBack={() => setShowAnnualRecap(false)} onSelectWhisky={onSelectWhisky} />
+    ) : <div className="space-y-5">
+      <button type="button" onClick={() => setShowAnnualRecap(true)} className="flex w-full items-center justify-between rounded-full bg-[#EDE4D8] px-4 py-3 text-left text-xs font-semibold text-[#6E3D24]">
         <span className="inline-flex items-center gap-2"><CalendarDays className="h-4 w-4" />{lang === 'zh' ? '看看你的年度品飲大事紀' : 'Your annual tasting recap'}</span>
         <ChevronRight className="h-4 w-4" />
       </button>
@@ -261,7 +265,7 @@ export function MyProfileView({ whiskies, userEmail, onSelectWhisky }: Props) {
           <section><h3 className="mb-3 text-xs font-bold text-ink">{lang === 'zh' ? '偏好用桶' : 'Cask preferences'}</h3>{stats.casks.slice(0, 8).map(([name, count]) => <div key={name} className="mb-2 flex items-center justify-between border-b border-[#E2D8CC] pb-2 text-xs"><span>{name}</span><strong className="tabular-nums">{count}</strong></div>)}</section>
         </div>
       )}
-    </div>
+    </div>}
       {editingProfile && (
         <div className="fixed inset-0 z-[90] flex items-end justify-center bg-ink/35 p-3 backdrop-blur-sm sm:items-center" onClick={() => setEditingProfile(false)}>
           <section role="dialog" aria-modal="true" aria-label={lang === 'zh' ? '編輯個人檔案' : 'Edit profile'} onClick={(event) => event.stopPropagation()} className="w-full max-w-md space-y-4 rounded-[26px] bg-[#F8F4EE] p-5 pb-[max(20px,env(safe-area-inset-bottom))] shadow-2xl">
