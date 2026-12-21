@@ -167,7 +167,7 @@ export function ScanModal({
 - 若只有一支酒，回傳 1 筆 item；若有多支酒，依序回傳多筆 items。
 
 【辨識欄位】
-bottle_name、bottle_en、distillery、distillery_en、bottler、distillery_city、country_code、region、whisky_type、age_statement、cask_type、cask_number、abv、ppm、style_tags、serving_style、food_pairing、distillery_story、flavor_scores、flavor_tags、flavor_tags_en、nose_notes、palate_notes、finish_notes、tasting_notes、tasting_notes_en。
+bottle_name、bottle_en、group_index（可選）、photo_indices、position_label、distillery、distillery_en、bottler、distillery_city、country_code、region、whisky_type、age_statement、cask_type、cask_number、abv、ppm、style_tags、serving_style、food_pairing、distillery_story、flavor_scores、flavor_tags、flavor_tags_en、nose_notes、palate_notes、finish_notes、tasting_notes、tasting_notes_en。
 
 【資料品質與雙語要求】
 - bottle_name、distillery、nose_notes、palate_notes、finish_notes、tasting_notes、distillery_story、serving_style、food_pairing、flavor_tags 使用繁體中文；bottle_en、distillery_en、flavor_tags_en、tasting_notes_en 使用自然準確的英文。
