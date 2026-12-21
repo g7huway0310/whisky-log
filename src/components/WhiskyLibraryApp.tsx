@@ -96,6 +96,7 @@ export function WhiskyLibraryApp({
   const [showSettings, setShowSettings] = useState(false);
   const [showSearch, setShowSearch] = useState(false);
   const [summaryPage, setSummaryPage] = useState(0);
+  const [summaryTouchStart, setSummaryTouchStart] = useState<number | null>(null);
   const [search, setSearch] = useState('');
   const deferredSearch = useDeferredValue(search);
   const [favOnly, setFavOnly] = useState(false);
@@ -343,7 +344,7 @@ export function WhiskyLibraryApp({
       }
       setWhiskies((prev) => prev.some((item) => item.id === recordId) ? prev : [data as WhiskyRecord, ...prev]);
     },
-    [mode, persistDemo]
+    [mode, persistDemo, userId]
   );
 
   const handleUpdateWhisky = useCallback(
@@ -457,7 +458,7 @@ export function WhiskyLibraryApp({
         {/* TAB 1: LIBRARY */}
         {activeTab === 'library' && (
           <>
-            <section className="relative overflow-hidden rounded-[22px] bg-[#EDE4D8] px-4 py-3.5">
+            <section onTouchStart={(event) => setSummaryTouchStart(event.touches[0]?.clientX ?? null)} onTouchEnd={(event) => { if (summaryTouchStart !== null) { const delta = event.changedTouches[0].clientX - summaryTouchStart; if (delta < -28) setSummaryPage(1); if (delta > 28) setSummaryPage(0); } setSummaryTouchStart(null); }} className="relative overflow-hidden rounded-[22px] bg-[#EDE4D8] px-4 py-3.5">
               <div className="min-h-[62px]">
                 {summaryPage === 0 ? (
                   <div className="flex items-center gap-4">
