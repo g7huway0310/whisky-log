@@ -733,7 +733,7 @@ bottle_name、bottle_en、group_index（可選）、photo_indices、position_lab
 
               {frontImg && (
                 <>
-                {(additionalImgs.length > 0 || backImg) && <div className="flex items-center justify-between gap-2 text-[11px] text-ash"><span>已選取 {additionalImgs.length + 1 + (backImg ? 1 : 0)} 張照片；AI 將自動判斷正背標配對與不同酒款。</span><button type="button" onClick={() => { setFrontImg(null); setAdditionalImgs([]); setBackImg(null); setScanItems([]); setSavedScanIndexes([]); setActiveIdx(0); }} className="shrink-0 rounded-lg border border-line bg-white px-2 py-1 font-semibold text-ash">移除全部照片</button></div>}
+                {frontImg && <div className="flex items-center justify-between gap-2 text-[11px] text-ash"><span>已選取 {additionalImgs.length + 1 + (backImg ? 1 : 0)} 張照片；AI 將自動判斷正背標配對與不同酒款。</span><button type="button" onClick={() => { setFrontImg(null); setAdditionalImgs([]); setBackImg(null); setScanItems([]); setSavedScanIndexes([]); setActiveIdx(0); }} className="shrink-0 rounded-lg border border-line bg-white px-2 py-1 font-semibold text-ash">移除全部照片</button></div>}
                 <GeminiRescuePanel
                   files={rescueFiles}
                   prompt={rescuePrompt}
@@ -946,11 +946,11 @@ bottle_name、bottle_en、group_index（可選）、photo_indices、position_lab
                   <button
                     type="button"
                     onClick={handleSaveScannedItem}
-                    disabled={saving}
+                    disabled={saving || savedScanIndexes.includes(activeIdx)}
                     className="w-full py-3 rounded-2xl bg-amberBrand text-white font-semibold text-sm inline-flex items-center justify-center gap-2 hover:opacity-95 disabled:opacity-60"
                   >
                     <Check className="w-4 h-4" />
-                    {saving ? copy.saving : scanItems.length > 1 ? `確認並儲存此酒款（${savedScanIndexes.length + 1}/${scanItems.length}）` : copy.save}
+                    {saving ? copy.saving : savedScanIndexes.includes(activeIdx) ? '此酒款已儲存' : scanItems.length > 1 ? `確認並儲存此酒款（${savedScanIndexes.length + 1}/${scanItems.length}）` : copy.save}
                   </button>
                 </div>
               )}
