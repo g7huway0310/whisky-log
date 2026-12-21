@@ -7,7 +7,7 @@ import { HexRadar } from '@/components/HexRadar';
 import { formatRegionLabel } from '@/lib/whiskyRegions';
 import { loadCheersProfile, saveCheersProfile } from '@/lib/cheersUtils';
 import { useLang } from '@/components/LangProvider';
-import type { WhiskyFlavorScores, WhiskyRecord } from '@/types/whisky';
+import type { CheersProfile, WhiskyFlavorScores, WhiskyRecord } from '@/types/whisky';
 
 const TimelineView = dynamic(
   () => import('@/components/TimelineView').then((m) => m.TimelineView),
@@ -27,7 +27,7 @@ const EMPTY_SCORES: WhiskyFlavorScores = { peat: 3, sherry: 3, oak: 3, floral: 3
 export function MyProfileView({ whiskies, userEmail, onSelectWhisky }: Props) {
   const { lang } = useLang();
   const [section, setSection] = useState<Section>('flavor');
-  const [profile, setProfile] = useState(() => ({ nickname: userEmail?.split('@')[0] || '', city: '', approxLat: null, approxLng: null }));
+  const [profile, setProfile] = useState<CheersProfile>(() => ({ nickname: userEmail?.split('@')[0] || '', city: '', approxLat: null, approxLng: null }));
   useEffect(() => { setProfile(loadCheersProfile(userEmail)); }, [userEmail]);
   const nickname = profile.nickname || userEmail?.split('@')[0] || (lang === 'zh' ? '威士忌愛好者' : 'Whisky lover');
 
