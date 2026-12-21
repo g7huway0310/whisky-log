@@ -305,7 +305,7 @@ export function WhiskyLibraryApp({
         throw new WhiskySaveError(
           'Supabase whiskies 資料庫 INSERT',
           error.message,
-          Number(error.code === 'PGRST301' ? 401 : (error as typeof error & { status?: number }).status) || undefined,
+          error.code === 'PGRST301' ? 401 : error.code === '42501' ? 403 : undefined,
           error.code
         );
       }
