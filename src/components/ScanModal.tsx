@@ -676,7 +676,7 @@ bottle_name、bottle_en、group_index（可選）、photo_indices、position_lab
           {error && (
             <div className="rounded-2xl bg-copper/10 border border-copper/25 px-4 py-3 text-xs text-copper flex items-start gap-2">
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-              <span>{error}</span>
+              <span className="min-w-0 whitespace-pre-wrap break-words">{error}</span>
             </div>
           )}
 
