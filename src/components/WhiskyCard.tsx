@@ -2,7 +2,6 @@
 
 import { memo } from 'react';
 import { Heart, MapPin, Users } from 'lucide-react';
-import { UI_COPY } from '@/lib/i18n';
 import { formatCountryLabel, formatRegionLabel, getCountryMeta } from '@/lib/whiskyRegions';
 import { formatStyleTag, isHighballWhisky } from '@/lib/whiskyTags';
 import { useLang } from '@/components/LangProvider';
@@ -22,7 +21,6 @@ export const WhiskyCard = memo(function WhiskyCard({
   onClickStyleTag,
 }: WhiskyCardProps) {
   const { lang } = useLang();
-  const copy = UI_COPY[lang];
   const country = getCountryMeta(whisky.country_code);
   const title = lang === 'en' && whisky.bottle_en ? whisky.bottle_en : whisky.bottle_name;
   const secondary = lang === 'en' ? whisky.bottle_name : whisky.bottle_en;
