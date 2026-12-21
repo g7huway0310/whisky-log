@@ -2,7 +2,7 @@ import type { WhiskyScanItem } from '@/types/whisky';
 
 const DB_NAME = 'whiskylog-scan-cache';
 const STORE_NAME = 'bottle-results';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 
 function openCache(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -11,6 +11,7 @@ function openCache(): Promise<IDBDatabase> {
     request.onupgradeneeded = () => {
       const db = request.result;
       if (!db.objectStoreNames.contains(STORE_NAME)) db.createObjectStore(STORE_NAME);
+      if (!db.objectStoreNames.contains('batch-drafts')) db.createObjectStore('batch-drafts');
     };
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error || new Error('Unable to open scan cache'));
