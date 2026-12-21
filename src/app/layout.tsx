@@ -1,21 +1,6 @@
 import type { Metadata, Viewport } from 'next';
-import { Cormorant_Garamond, Inter } from 'next/font/google';
 import { LangProvider } from '@/components/LangProvider';
 import './globals.css';
-
-const cormorant = Cormorant_Garamond({
-  subsets: ['latin'],
-  weight: ['600', '700'],
-  variable: '--font-cormorant',
-  display: 'swap',
-});
-
-const inter = Inter({
-  subsets: ['latin'],
-  weight: ['400', '500', '600', '700'],
-  variable: '--font-inter',
-  display: 'swap',
-});
 
 export const metadata: Metadata = {
   title: 'WhiskyLog — 個人威士忌風味圖鑑與品飲日誌',
@@ -43,7 +28,7 @@ export default function RootLayout({
   return (
     <html
       lang="zh-Hant"
-      className={`${cormorant.variable} ${inter.variable}`}
+      className="font-sans"
     >
       <body className="font-sans bg-canvas text-ink min-h-screen selection:bg-amberBrand/20 selection:text-caskDeep">
         <LangProvider>{children}</LangProvider>
