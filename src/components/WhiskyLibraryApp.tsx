@@ -485,14 +485,14 @@ export function WhiskyLibraryApp({
 
             <section className="-mx-4 overflow-x-auto px-4 no-scrollbar sm:mx-0 sm:px-0">
               <div className="flex w-max items-center gap-2">
-                <button type="button" onClick={() => { setFavOnly(false); setHighballOnly(false); setCountryFilter('ALL'); }} className={`rounded-full px-3.5 py-2 text-[11px] font-semibold ${!favOnly && !highballOnly && countryFilter === 'ALL' ? 'bg-[#4A2D1C] text-[#F8EFE4]' : 'bg-[#EDE5DB] text-[#705C4A]'}`}>{lang === 'zh' ? '全部' : 'All'}</button>
+                <button type="button" onClick={resetFilters} className={`rounded-full px-3.5 py-2 text-[11px] font-semibold ${!hasActiveFilters ? 'bg-[#4A2D1C] text-[#F8EFE4]' : 'bg-[#EDE5DB] text-[#705C4A]'}`}>{lang === 'zh' ? '全部' : 'All'}</button>
                 <button type="button" onClick={() => setFavOnly((value) => !value)} className={`rounded-full px-3.5 py-2 text-[11px] font-semibold ${favOnly ? 'bg-[#4A2D1C] text-[#F8EFE4]' : 'bg-[#EDE5DB] text-[#705C4A]'}`}><Heart className="mr-1 inline h-3 w-3" />{lang === 'zh' ? '收藏' : 'Favorites'}</button>
                 <button type="button" onClick={() => setHighballOnly((value) => !value)} className={`rounded-full px-3.5 py-2 text-[11px] font-semibold ${highballOnly ? 'bg-[#4A2D1C] text-[#F8EFE4]' : 'bg-[#EDE5DB] text-[#705C4A]'}`}>Highball ({highballCount})</button>
                 <button type="button" onClick={() => setCountryFilter('SCOTLAND')} className={`rounded-full px-3.5 py-2 text-[11px] font-semibold ${countryFilter === 'SCOTLAND' ? 'bg-[#4A2D1C] text-[#F8EFE4]' : 'bg-[#EDE5DB] text-[#705C4A]'}`}>蘇格蘭 ({whiskies.filter((whisky) => whisky.country_code === 'SCOTLAND').length})</button>
                 <select value={countryFilter} onChange={(event) => setCountryFilter(event.target.value as CountryCode | 'ALL')} aria-label="依產國篩選" className="h-8 rounded-full bg-[#EDE5DB] px-3 text-[11px] font-semibold text-[#705C4A] outline-none"><option value="ALL">{lang === 'zh' ? '產國 ▾' : 'Country ▾'}</option>{availableCountries.map((country) => <option key={country.code} value={country.code}>{country.flag} {lang === 'en' ? country.en : country.zh} ({country.count})</option>)}</select>
               </div>
             </section>
-            {styleTagFilter && <button type="button" onClick={() => setStyleTagFilter(null)} className="text-[11px] text-[#8A6245]">#{formatStyleTag(styleTagFilter, lang)}　清除篩選 ×</button>}
+            {styleTagFilter && <button type="button" onClick={() => setStyleTagFilter(null)} className="text-[11px] text-[#8A6245]">#{formatStyleTag(styleTagFilter, lang)}　{lang === 'zh' ? '清除標籤 ×' : 'Clear tag ×'}</button>}
             {/* Whisky Feed */}
             {filteredWhiskies.length === 0 ? (
               <div className="rounded-[24px] bg-surface border border-line p-10 text-center space-y-2">
@@ -505,8 +505,8 @@ export function WhiskyLibraryApp({
                         ? '還沒有標記為「適合 Highball」的威士忌'
                         : 'No Highball-tagged whiskies yet'
                       : lang === 'zh'
-                        ? '沒有符合篩選條件的威士忌'
-                        : 'No matching whiskies found'}
+                        ? '沒有符合搜尋或篩選條件的威士忌'
+                        : 'No whiskies match your search or filters'}
                 </p>
                 <p className="text-xs text-ash">
                   {whiskies.length === 0
@@ -516,9 +516,10 @@ export function WhiskyLibraryApp({
                         ? '點進任一酒款詳情頁按一下「🫧 標記 Highball」，或掃描白州、角瓶、泰斯卡等酒款即可自動收錄！'
                         : 'Open any bottle and tap "Tag Highball", or scan a bottle to auto-detect.'
                       : lang === 'zh'
-                        ? '試著清除搜尋關鍵字或切換產國篩選。'
-                        : 'Try clearing your search or region filters.'}
+                        ? '試著調整關鍵字，或重置搜尋與快速篩選條件。'
+                        : 'Try another keyword or reset your search and quick filters.'}
                 </p>
+                {whiskies.length > 0 && hasActiveFilters && <button type="button" onClick={resetFilters} className="mt-2 min-h-10 rounded-full border border-[#BCA58F] bg-[#F8F4EE] px-5 text-xs font-semibold text-[#5C4432] transition hover:bg-[#EDE4D8]">{lang === 'zh' ? '重置所有篩選' : 'Reset all filters'}</button>}
               </div>
             ) : (
               <div className="space-y-0">
