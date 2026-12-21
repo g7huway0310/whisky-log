@@ -10,6 +10,7 @@ type ErrorLike = {
   statusCode?: unknown;
   details?: unknown;
   hint?: unknown;
+  stage?: unknown;
 };
 
 export class WhiskySaveError extends Error {
@@ -64,8 +65,9 @@ export async function ensureWhiskySession(
 /** Keep the original backend diagnostics visible instead of collapsing them to a generic save error. */
 export function formatWhiskySaveError(error: unknown, stage: string): string {
   const value = asErrorLike(error);
-  const status = numericStatus(value.status ?? value.statusCode);
   const code = typeof value.code === 'string' ? value.code : '';
+  const status = numericStatus(value.status ?? value.statusCode) ?? (code === '42501' ? 403 : code === 'PGRST301' ? 401 : undefined);
+  const resolvedStage = typeof value.stage === 'string' ? value.stage : stage;
   const message =
     typeof value.message === 'string'
       ? value.message
@@ -85,7 +87,7 @@ export function formatWhiskySaveError(error: unknown, stage: string): string {
     ? '登入已過期，請重新登入。若重新登入後仍失敗，請檢查 Supabase RLS 權限。'
     : '儲存失敗。';
   const diagnostics = [
-    `階段：${stage}`,
+    `階段：${resolvedStage}`,
     status ? `HTTP：${status}` : '',
     code ? `Code：${code}` : '',
     `訊息：${message}`,
