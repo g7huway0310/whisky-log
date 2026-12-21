@@ -17,13 +17,17 @@ export class WhiskySaveError extends Error {
   readonly stage: string;
   readonly status?: number;
   readonly code?: string;
+  readonly details?: string;
+  readonly hint?: string;
 
-  constructor(stage: string, message: string, status?: number, code?: string) {
+  constructor(stage: string, message: string, status?: number, code?: string, details?: string, hint?: string) {
     super(message);
     this.name = 'WhiskySaveError';
     this.stage = stage;
     this.status = status;
     this.code = code;
+    this.details = details;
+    this.hint = hint;
   }
 }
 
@@ -66,7 +70,7 @@ export async function ensureWhiskySession(
 export function formatWhiskySaveError(error: unknown, stage: string): string {
   const value = asErrorLike(error);
   const code = typeof value.code === 'string' ? value.code : '';
-  const status = numericStatus(value.status ?? value.statusCode) ?? (code === '42501' ? 403 : code === 'PGRST301' ? 401 : undefined);
+  const status = numericStatus(value.status ?? value.statusCode) ?? (code === '42501' ? 403 : code === 'PGRST301' ? 401 : ['23505', '23503'].includes(code) ? 409 : ['23502', '22P02'].includes(code) ? 400 : undefined);
   const resolvedStage = typeof value.stage === 'string' ? value.stage : stage;
   const message =
     typeof value.message === 'string'
