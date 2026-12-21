@@ -194,6 +194,7 @@ export function MyProfileView({ whiskies, userEmail, onSelectWhisky }: Props) {
   ];
 
   return (
+    <>
     <div className="space-y-5">
       <button type="button" onClick={() => setSection('timeline')} className="flex w-full items-center justify-between rounded-full bg-[#EDE4D8] px-4 py-3 text-left text-xs font-semibold text-[#6E3D24]">
         <span className="inline-flex items-center gap-2"><CalendarDays className="h-4 w-4" />{lang === 'zh' ? '看看你的年度品飲大事紀' : 'Your annual tasting recap'}</span>
@@ -271,5 +272,6 @@ export function MyProfileView({ whiskies, userEmail, onSelectWhisky }: Props) {
           </section>
         </div>
       )}
+    </>
   );
 }
