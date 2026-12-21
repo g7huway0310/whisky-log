@@ -124,7 +124,7 @@ export default function WhiskyBatchScanWorkspace({ userId, lang, onSaveWhisky, o
           const backDataUrl = await blobToDataUrl(entry.backBlob);
           back = { blob: entry.backBlob, dataUrl: backDataUrl, base64: backDataUrl.split(',')[1] || '', mimeType: entry.backBlob.type || 'image/jpeg', storageExt: entry.backBlob.type === 'image/webp' ? 'webp' : 'jpg', width: 0, height: 0 };
         }
-        return { id: entry.id, front, frontName: entry.frontName, back, backName: entry.backName, drankAt: entry.drankAt, dateSource: entry.dateSource, drankLat: entry.drankLat, drankLng: entry.drankLng, status: entry.status, selected: entry.selected, result: entry.result, error: entry.error } as BottleEntry;
+        return { id: entry.id, front, frontName: entry.frontName, back, backName: entry.backName, drankAt: entry.drankAt, dateSource: entry.dateSource, drankLat: entry.drankLat, drankLng: entry.drankLng, status: entry.status, selected: entry.selected, result: entry.result, error: entry.error, uploadedPhotos: entry.uploadedPhotos, uploadedPaths: entry.uploadedPaths } as BottleEntry;
       }));
       if (!active) return;
       setEntries(restored);
@@ -140,7 +140,7 @@ export default function WhiskyBatchScanWorkspace({ userId, lang, onSaveWhisky, o
     const draft: WhiskyBatchDraftEntry[] = entries.filter(entry => entry.status !== 'saved').map(entry => ({
       id: entry.id, frontBlob: entry.front.blob, frontName: entry.frontName, backBlob: entry.back?.blob, backName: entry.backName,
       drankAt: entry.drankAt, dateSource: entry.dateSource, drankLat: entry.drankLat, drankLng: entry.drankLng,
-      status: entry.status === 'scanning' ? 'ready' : entry.status, selected: entry.selected, result: entry.result, error: entry.error,
+      status: entry.status === 'scanning' ? 'ready' : entry.status, selected: entry.selected, result: entry.result, error: entry.error, uploadedPhotos: entry.uploadedPhotos, uploadedPaths: entry.uploadedPaths,
     }));
     void saveWhiskyBatchDraft(userId, draft).catch(() => setNotice('本機草稿儲存失敗；請先不要關閉此工作台，以免未入庫資料遺失。'));
   }, [entries, userId, draftReady]);
